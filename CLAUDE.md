@@ -16,9 +16,13 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
   - `EventBus`: solo señales globales.
   - `RunState`: datos de la partida actual + ganchos de objetos. Reglas de conservación en `end_run()`.
   - `MetaState`: Almacén, Oro, Mochila, mejoras. Guardado JSON con `version` y `_migrate()`.
-  - `Platform`: única puerta a guardado y logros. **Ningún otro script usa `FileAccess`, `OS` ni APIs de Steam.**
+  - `Platform`: única puerta a guardado, logros, pantalla completa y salir del juego. **Ningún otro script usa `FileAccess`, `OS` ni APIs de Steam.**
+  - `Settings`: opciones del jugador (pantalla completa), guardadas con `Platform` bajo la clave `"settings"` (nunca en `"meta"`).
   - `GameInput`: entrada. Las armas usan `GameInput.get_aim_direction(origin)`; **nunca leas el ratón o el mando directamente.**
   - `ItemDB`: catálogo de objetos raros.
+  - `Game`: flujo del juego. **Todos los cambios de escena pasan por `Game`** (`go_to_menu()`, `start_run()`, `restart_run()`, `quit_game()`); nadie más llama a `change_scene_to_file` ni `reload_current_scene`. Cuando exista el Campamento, solo cambia `start_run()`.
+- **Pausa**: `Game` es el único que cambia `get_tree().paused`. Cada sistema pide pausa con un motivo (`Game.request_pause(&"level_up" | &"pause_menu" | &"run_end")`) y solo quita el suyo. El menú de pausa (acción `pause`: Esc / Start) solo se abre si no hay otro motivo activo. Al cambiar de escena se borran todos los motivos.
+- **Abandonar** (reiniciar, volver al menú o cerrar la ventana a mitad de partida) = `RunState.end_run("abandoned")`, con las reglas de muerte.
 - **Reloj de partida**: `RunState.run_time` avanza con `RunState.time_scale`. Enemigos y spawner usan `time_scale`; el jugador no. **No usar `Engine.time_scale`** para mecánicas de juego.
 - **Objetos raros**: `ItemData` (Resource `.tres` con datos) + script que hereda de `ItemEffect` (lógica). Las armas/enemigos preguntan a `RunState`, que recorre los efectos. Para un gancho nuevo: añádelo a `ItemEffect` con comportamiento neutro y un método en `RunState` que lo recorra. **Nunca** `if item_id == "ancla"` dentro de armas o enemigos.
 - **Mejoras de nivel**: `UpgradeData` (`.tres` en `upgrades/data/`, con `StatModifier`) + catálogo `UpgradeDB`. Las armas y el jugador guardan valores base en `@export` y leen el valor final con `RunState.stat(id, base)`; **ninguna mejora modifica un arma a mano**. Las armas nuevas se añaden al jugador vía `weapon_script`. Las mejoras son de partida (nunca tocan `MetaState`).
@@ -47,12 +51,14 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - Ejecutar el juego: F5 en el editor.
 - Prueba rápida sin ventana (PowerShell, desde la carpeta del proyecto):
   `& C:\Godot\Godot_v4.8-stable_win64_console.exe --headless --fixed-fps 60 res://tests/smoke_test.tscn`
+  Recorre menú → partida → pausa → fin → abandono. Usa `Platform.use_test_profile()` (`user://saves_test/`): nunca toca el guardado real.
 
 ## Estado
 - [x] Paso 1: jugador, arma automática, arma activa con ratón, enemigos, spawner por reloj de partida, arena, HUD, guardado, `ItemEffect` + Ancla.
 - [x] Pixel art de jugador (Farolero), enemigo (Mordisco) y orbe; se generan con `tools/generate_sprites.gd`.
 - [x] Paso 2: panel de subida de nivel (elegir 1 de 3): 10 mejoras + Pan Duro (consuelo), cola de subidas, ratón / teclas 1-2-3 / mando, gancho `on_level_up(options)`, arma nueva Farol Ardiente (aura). El Ancla se combina con Dagas Gemelas (8 × abanico).
   - Pendiente para más adelante: Polillas de Llama (proyectil orbital); curar vía gancho cuando llegue el Corazón de Gólem.
+- [x] Paso 2.5: menú principal (Jugar, Opciones con pantalla completa, Salir), menú de pausa con confirmación al abandonar, pantalla de fin con Reintentar / Menú / R. Ratón, teclado y mando. Autoloads `Game` y `Settings`.
 - [ ] Paso 3: Élites, cofres y portal de extracción.
 - [ ] Paso 4: resto de los 6 objetos iniciales.
 - [ ] Paso 5: jefe y campamento (Almacén, Mochila, tienda de mejoras).

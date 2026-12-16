@@ -26,10 +26,13 @@ static var _cache: Dictionary = {}
 
 ## `animations` = { nombre: [ [índices de cuadros], fps ] }. La primera es la que se reproduce.
 static func make_sprite(path: String, frame_size: Vector2i, animations: Dictionary) -> AnimatedSprite2D:
-	if not _cache.has(path):
-		_cache[path] = _build_frames(load(path), frame_size, animations)
+	# La clave incluye las animaciones: el mismo PNG puede usarse con distintas
+	# animaciones (p. ej. el Farolero del menú solo usa "idle").
+	var key := "%s|%s|%s" % [path, frame_size, animations]
+	if not _cache.has(key):
+		_cache[key] = _build_frames(load(path), frame_size, animations)
 	var sprite := AnimatedSprite2D.new()
-	sprite.sprite_frames = _cache[path]
+	sprite.sprite_frames = _cache[key]
 	sprite.play(animations.keys()[0])
 	return sprite
 

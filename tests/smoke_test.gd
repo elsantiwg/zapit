@@ -72,7 +72,7 @@ func _process(_delta: float) -> void:
 
 func _test_main_menu() -> void:
 	Game.go_to_menu()
-	var menu: MainMenu = await _wait_for_scene(Game.MENU_SCENE, null)
+	var menu: MainMenu = await _wait_for_scene(Game.MENU_SCENE)
 	if menu == null:
 		return
 	await _frames(2)
@@ -99,7 +99,7 @@ func _test_main_menu() -> void:
 	_expect_focus(menu.options_button, "menú: al volver, el foco no está en Opciones")
 	await _tap("ui_up")
 	await _tap("ui_accept")  # Jugar
-	await _wait_for_scene(Game.RUN_SCENE, null)
+	await _wait_for_scene(Game.RUN_SCENE)
 	if get_tree().paused:
 		_fail("la partida empezó en pausa")
 
@@ -195,9 +195,9 @@ func _test_end_and_abandon() -> void:
 		_fail("fin: el juego dejó de estar en pausa en la pantalla final")
 
 	# R = Reintentar -> partida 2.
-	var old_scene := get_tree().current_scene
+	var old_scene_id := get_tree().current_scene.get_instance_id()
 	await _tap("restart")
-	await _wait_for_scene(Game.RUN_SCENE, old_scene)
+	await _wait_for_scene(Game.RUN_SCENE, old_scene_id)
 	if get_tree().paused or not RunState.running:
 		_fail("reintentar: la partida 2 no empezó bien")
 
@@ -216,7 +216,7 @@ func _test_end_and_abandon() -> void:
 	_expect_focus(pause.confirm_no_button, "abandonar: la confirmación no empieza en No")
 	await _tap("ui_down")
 	await _tap("ui_accept")  # Sí, abandonar
-	await _wait_for_scene(Game.MENU_SCENE, null)
+	await _wait_for_scene(Game.MENU_SCENE)
 	await _frames(2)
 
 	var gold_after := MetaState.get_gold()
@@ -363,11 +363,12 @@ func _finish() -> void:
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
-## Espera a que la escena actual sea `path` (y distinta de `previous`). Devuelve la escena.
-func _wait_for_scene(path: String, previous: Node) -> Node:
+## Espera a que la escena actual sea `path` (y no la de id `previous_id`). Devuelve la escena.
+## Se compara por id porque la escena anterior puede estar ya borrada.
+func _wait_for_scene(path: String, previous_id := 0) -> Node:
 	for i in 300:
 		var scene := get_tree().current_scene
-		if scene != null and scene != previous and scene.scene_file_path == path:
+		if scene != null and scene.get_instance_id() != previous_id and scene.scene_file_path == path:
 			await _frames(2)
 			return scene
 		await get_tree().process_frame
