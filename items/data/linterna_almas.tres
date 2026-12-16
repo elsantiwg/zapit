@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://items/effects/soul_lantern_effect.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"linterna_almas"
+display_name = "Linterna de Almas"
+rarity = 2
+description = "Los enemigos que mueren se levantan como esqueletos aliados durante 5 s y atacan a los cercanos (máx. 10)."
+effect_script = ExtResource("2_effect")

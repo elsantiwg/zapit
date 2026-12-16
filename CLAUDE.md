@@ -32,6 +32,8 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - **Recogibles** heredan de `Pickup` (imán + `_collect()`): `XpOrb`, `GoldCoin`. Lo que deba señalarse con flecha fuera de pantalla entra al grupo `tracked` con `indicator_color`.
 - **Enemigos**: `Enemy` tiene métodos virtuales (`_make_sprite`, `_compute_velocity`, `_current_contact_damage`, `_drop_loot`); los élites heredan de él (`EliteEnemy`).
 - **Objetos que cambian un arma**: gancho `modify_base_stat(id, base)` (cambia el valor base antes de las mejoras), nunca tocando el arma. `can_heal` para bloquear curación.
+- **Qué reloj usa cada cosa**: lo del mundo (enemigos, aparición, élites, portal, Gólem, victoria) usa el reloj de partida; lo del jugador (armas, recargas, aliados, interfaz) usa tiempo real. `RunState` recalcula `time_scale` cada cuadro desde 1 con el gancho `modify_time_scale`; nadie más lo asigna.
+- **Aliados** (`SkeletonAlly`, grupo `allies`) no son `Enemy`: los enemigos los ignoran y al desaparecer no pasan por `register_kill`.
 - Renderer: GL Compatibility (necesario para web y móvil).
 
 ## Capas de física
@@ -64,5 +66,5 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
   - Pendiente para más adelante: Polillas de Llama (proyectil orbital); curar vía gancho cuando llegue el Corazón de Gólem.
 - [x] Paso 2.5: menú principal (Jugar, Opciones con pantalla completa, Salir), menú de pausa con confirmación al abandonar, pantalla de fin con Reintentar / Menú / R. Ratón, teclado y mando. Autoloads `Game` y `Settings`.
 - [x] Paso 3: élites (Carnero: embiste con aviso) en 5:00 y 10:00 con flecha al borde de la pantalla → Oro + cofre (60/30/10, sin repetir activos; si no queda nada, Oro; `Dejarlo (+15 Oro)`) + portal de extracción de 30 s (reloj de partida). Monedas de Oro, HUD `A salvo` / `En riesgo`, resumen al terminar. Objetos: Corazón de Gólem y Arcabuz del Verdugo. Depuración: F2 élite al lado, F3 +1 minuto (solo en debug).
-- [ ] Paso 4: resto de los objetos iniciales (Espejo Agrietado, Reloj del Ermitaño, Linterna de Almas).
+- [x] Paso 4: Espejo Agrietado (rebotes: 3 automáticas / 1 arma activa, normal por rayo), Linterna de Almas (esqueletos aliados 5 s, máx. 10, en cadena), Reloj del Ermitaño (quieto = mundo al 30 % con depósito de 4 s que se recarga moviéndose; capa azul desaturada). Depuración: F4 Espejo, F5 Reloj, F6 Linterna.
 - [ ] Paso 5: jefe y campamento (Almacén, Mochila, tienda de mejoras).

@@ -8,6 +8,9 @@ var _items: Array[ItemData] = [
 	preload("res://items/data/ancla.tres"),
 	preload("res://items/data/corazon_golem.tres"),
 	preload("res://items/data/arcabuz_verdugo.tres"),
+	preload("res://items/data/espejo_agrietado.tres"),
+	preload("res://items/data/linterna_almas.tres"),
+	preload("res://items/data/reloj_ermitano.tres"),
 ]
 
 var _by_id: Dictionary = {}

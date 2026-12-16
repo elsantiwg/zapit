@@ -61,6 +61,13 @@ func modify_base_stat(_id: StringName, base: float) -> float:
 	return base
 
 
+## Cambia la velocidad del reloj de partida en este cuadro (1 = normal).
+## RunState parte de 1 cada cuadro y la pasa por todos los efectos.
+## Lo del mundo (enemigos, aparición, élites, portal, Gólem) la sigue; el jugador no.
+func modify_time_scale(scale: float) -> float:
+	return scale
+
+
 ## Texto corto que el HUD muestra mientras el objeto está activo (p. ej. un contador).
 ## Vacío = no muestra nada.
 func hud_status() -> String:

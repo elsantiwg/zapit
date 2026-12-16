@@ -5,6 +5,7 @@ extends CanvasLayer
 const FONT_SIZE := 10
 const SAFE_COLOR := Color("a89fb5")
 const RISK_COLOR := Color("ff9a4a")
+const SLOW_CLOCK_COLOR := Color("7fc8ff")
 
 var _player: Player
 var _active: ActiveWeapon
@@ -41,6 +42,8 @@ func _process(_delta: float) -> void:
 	var t := int(RunState.run_time)
 	@warning_ignore("integer_division")
 	_time_label.text = "%02d:%02d" % [t / 60, t % 60]
+	# Reloj azul mientras el mundo va más lento.
+	_time_label.modulate = SLOW_CLOCK_COLOR if RunState.time_scale < 0.99 else Color.WHITE
 	_level_label.text = "Nv %d" % RunState.level
 	_set_fill(_xp_fill, float(RunState.xp) / RunState.xp_to_next_level())
 	_kills_label.text = "Bajas: %d" % RunState.kills
@@ -96,10 +99,12 @@ func _flash(text: String) -> void:
 
 func _build() -> void:
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
+	# Primero (debajo de todo el HUD): la capa de "mundo ralentizado".
+	root.add_child(TimeSlowOverlay.new())
 	root.add_child(OffscreenIndicators.new())
 
 	_hp_fill = _bar(root, Vector2(8, 8), Color("c0392b"))

@@ -153,9 +153,11 @@ func _run1_timeline() -> void:
 		var auras := player.get_children().filter(func(c: Node) -> bool: return c is LanternAura)
 		if auras.size() != 1:
 			_fail("el Farol Ardiente no añadió exactamente un aura (%d)" % auras.size())
-	if _frame == 2400:
+	# Segundo 40: morir. Se repite unos cuadros porque, si un enemigo acaba de
+	# golpear, el jugador está en su breve invulnerabilidad y el golpe no cuenta.
+	if _frame >= 2400 and _frame < 2460 and not player.dead:
 		player.take_damage(9999)
-	if _frame == 2410:
+	if _frame == 2470:
 		_phase = "after_run1"
 		_check_run1(run_state)
 		_test_end_and_abandon()
@@ -419,6 +421,148 @@ func _test_new_items() -> void:
 	await _frames(2)
 	if weapon.get_max_ammo() != normal_max:
 		_fail("arcabuz: al quitarlo el arma no volvió a la normal")
+
+	await _test_mirror()
+	await _test_lantern(player)
+	await _test_clock()
+
+
+## Reloj del Ermitaño: quieto = mundo lento (con depósito), moverse = normal.
+func _test_clock() -> void:
+	RunState.add_item(&"reloj_ermitano")
+	var clock: ItemEffect = RunState.effects.back()
+	var overlay: TimeSlowOverlay = get_tree().current_scene.find_children("*", "TimeSlowOverlay", true, false).front()
+	# Quieto: en menos de 0,5 s el mundo baja a ~30 %.
+	if not await _wait_until(func() -> bool: return RunState.time_scale < 0.35, 30):
+		_fail("reloj: quieto, time_scale no bajó (%.2f)" % RunState.time_scale)
+	var run_before := RunState.run_time
+	await _frames(60)  # 1 s real
+	var advanced := RunState.run_time - run_before
+	print("Reloj: quieto, 1 s real = %.2f s de partida · capa %.2f · %s" % [advanced, overlay.strength, clock.hud_status()])
+	if advanced > 0.4:
+		_fail("reloj: el reloj de partida no se ralentizó (%.2f s)" % advanced)
+	if overlay.strength < 0.9 or not overlay.is_visible_in_tree() or overlay.size.x < 100.0:
+		_fail("reloj: no se ve la capa de mundo ralentizado")
+	# Depósito: tras 4 s quieto vuelve al 100 % aunque sigas quieto.
+	if not await _wait_until(func() -> bool: return RunState.time_scale > 0.99, 240):
+		_fail("reloj: al gastar el depósito el mundo no volvió a la normalidad")
+	# Moverse rellena el depósito y el mundo sigue normal; al parar, vuelve a ir lento.
+	_send_action("move_right", true)
+	await _frames(60)
+	if RunState.time_scale < 0.99:
+		_fail("reloj: moviéndote el mundo va lento")
+	_send_action("move_right", false)
+	if not await _wait_until(func() -> bool: return RunState.time_scale < 0.35, 40):
+		_fail("reloj: moverse no recargó el depósito")
+	RunState.remove_item(&"reloj_ermitano")
+	await _frames(2)
+	if RunState.time_scale != 1.0:
+		_fail("reloj: al quitarlo time_scale no volvió a 1")
+
+
+## Espejo Agrietado: un proyectil lanzado contra la cara izquierda de un pilar.
+func _test_mirror() -> void:
+	var pillar: Rect2 = Arena.PILLARS[8]
+	var origin := Vector2(pillar.position.x - 40.0, pillar.get_center().y)
+	# Sin Espejo: muere contra el pilar (atraviesa enemigos para que solo cuente el muro).
+	var p := Projectile.spawn(origin, Vector2.RIGHT, 220.0, 0, 99)
+	var id := p.get_instance_id()
+	await _wait_until(func() -> bool: return not is_instance_id_valid(id), 40)
+	if is_instance_id_valid(id):
+		_fail("espejo: sin el objeto el proyectil no murió contra el pilar")
+
+	RunState.add_item(&"espejo_agrietado")
+	p = Projectile.spawn(origin, Vector2.RIGHT, 220.0, 0, 99)
+	id = p.get_instance_id()
+	await _wait_until(_bounced_or_gone.bind(id), 40)
+	if not is_instance_id_valid(id):
+		_fail("espejo: el proyectil murió al chocar con el pilar")
+	elif p.bounces != 1 or p.velocity.x >= 0.0:
+		_fail("espejo: no rebotó bien (rebotes %d, velocidad %s)" % [p.bounces, p.velocity])
+	else:
+		print("Espejo: rebotó con velocidad %s" % p.velocity)
+		p.queue_free()
+
+	# Límites: automático muere en el 4.º choque y el arma activa en el 2.º.
+	for case: Array in [[Projectile.SOURCE_AUTO, 3], [Projectile.SOURCE_ACTIVE, 1]]:
+		p = Projectile.spawn(origin, Vector2.RIGHT, 220.0, 0, 99, 2.5, Color.WHITE, case[0])
+		p.bounces = case[1]
+		id = p.get_instance_id()
+		await _wait_until(func() -> bool: return not is_instance_id_valid(id), 40)
+		if is_instance_id_valid(id):
+			_fail("espejo: un proyectil %s rebotó más de %d veces" % case)
+			p.queue_free()
+	p = Projectile.spawn(origin, Vector2.RIGHT, 380.0, 0, 99, 2.5, Color.WHITE, Projectile.SOURCE_ACTIVE)
+	id = p.get_instance_id()
+	await _wait_until(_bounced_or_gone.bind(id), 40)
+	if not is_instance_id_valid(id):
+		_fail("espejo: el arma activa no rebotó ni una vez")
+	else:
+		p.queue_free()
+	RunState.remove_item(&"espejo_agrietado")
+
+
+## Linterna de Almas: los muertos se levantan, atacan, se deshacen y tienen tope.
+func _test_lantern(player: Player) -> void:
+	player.hp = 1000000
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		enemy.queue_free()
+	await _frames(2)
+	RunState.add_item(&"linterna_almas")
+	var victim := _spawn_test_enemy(player.global_position + Vector2(60, 0), 1)
+	await _frames(2)
+	victim.take_damage(999)
+	var ally: SkeletonAlly = await _wait_for_node("allies", 5)
+	if ally == null:
+		_fail("linterna: matar un enemigo no levantó un esqueleto")
+		RunState.remove_item(&"linterna_almas")
+		return
+	if ally.is_in_group("enemies"):
+		_fail("linterna: el esqueleto está en el grupo de enemigos")
+	var target := _spawn_test_enemy(ally.global_position + Vector2(25, 0), 100000)
+	if not await _wait_until(func() -> bool:
+			return is_instance_valid(target) and target.hp < target.max_hp, 90):
+		_fail("linterna: el esqueleto no atacó al enemigo cercano")
+	# No es un Enemy: al deshacerse no pasa por register_kill (ni experiencia ni levantarse).
+	var ally_node: Variant = ally
+	if ally_node is Enemy:
+		_fail("linterna: el esqueleto es un Enemy")
+	var ally_id := ally.get_instance_id()
+	if not await _wait_until(func() -> bool: return not is_instance_id_valid(ally_id), 330):
+		_fail("linterna: el esqueleto no se deshizo a los 5 s")
+	if is_instance_valid(target):
+		target.queue_free()
+
+	# Tope: 20 muertes en el mismo cuadro -> como mucho 10 esqueletos.
+	var many: Array[Enemy] = []
+	for i in 20:
+		many.append(_spawn_test_enemy(player.global_position + Vector2(100, 0).rotated(TAU * i / 20.0), 1))
+	await _frames(2)
+	for enemy in many:
+		enemy.take_damage(999)
+	await _frames(3)
+	var allies := get_tree().get_nodes_in_group("allies").size()
+	print("Linterna: esqueletos tras 20 muertes a la vez: %d" % allies)
+	if allies > 10 or allies == 0:
+		_fail("linterna: tope de esqueletos roto (%d)" % allies)
+	RunState.remove_item(&"linterna_almas")
+	for a in get_tree().get_nodes_in_group("allies"):
+		a.queue_free()
+
+
+func _bounced_or_gone(id: int) -> bool:
+	var p := instance_from_id(id) as Projectile
+	return p == null or p.bounces > 0
+
+
+func _spawn_test_enemy(pos: Vector2, hp: int) -> Enemy:
+	var enemy: Enemy = EnemySpawner.ENEMY_SCENE.instantiate()
+	enemy.max_hp = hp
+	enemy.speed = 0.0
+	enemy.gold_drop_chance = 0.0
+	RunState.world.add_child(enemy)
+	enemy.global_position = pos
+	return enemy
 
 
 ## Sorteo del cofre sin abrir una partida: proporciones de rareza, sin repetir activos.

@@ -40,6 +40,10 @@ const PALETTE := {
 	"N": "b07a3a", # madera clara
 	"n": "7a4f26", # madera
 	"u": "c8962a", # oro en sombra
+	# Esqueleto aliado (Linterna de Almas)
+	"T": "ece6d2", # hueso
+	"t": "a89f86", # hueso en sombra
+	"F": "3fd0e8", # fuego de alma en los ojos
 }
 
 # --- Farolero: 16x16, el cuerpo (filas 0-13) y las piernas (filas 14-15) van por separado.
@@ -189,6 +193,32 @@ const SOUL_B := [
 ]
 
 
+# --- Esqueleto aliado (Linterna de Almas): 16x16. Cuerpo (filas 0-12) y piernas (13-15).
+const SKELETON_BODY := [
+	"................",
+	".....KKKKKK.....",
+	"....KTTTTTTK....",
+	"...KTTTTTTTTK...",
+	"...KTKFKKFKTK...",
+	"...KTKFKKFKTK...",
+	"...KtTTKKTTtK...",
+	"....KtTTTTtK....",
+	".....KTKTKTK....",
+	"..KK..KTTK..KK..",
+	".KTtKKTtTTKKtTK.",
+	"..KK.KTTtTK.KK..",
+	"......KtTK......",
+]
+const SKELETON_LEGS_A := [
+	".....KTKKTK.....",
+	"....KTK..KTK....",
+	"....KK....KK....",
+]
+const SKELETON_LEGS_B := [
+	"......KTTK......",
+	"......KTTK......",
+	"......KKKK......",
+]
 func _init() -> void:
 	# Farolero: idle 0-1, caminar 2-5.
 	var player_frames: Array = [
@@ -211,6 +241,17 @@ func _init() -> void:
 	_save_strip([ram_a, ram_b, _squash(ram_a, 19)], "res://art/elite.png")
 	_save_strip([CHEST_CLOSED, CHEST_OPEN], "res://art/chest.png")
 	_save_strip([COIN_A, COIN_B], "res://art/coin.png")
+	# Esqueleto: caminar 0-1, levantarse del suelo 2 (medio enterrado).
+	var skel_a: Array = SKELETON_BODY.duplicate()
+	skel_a.append_array(SKELETON_LEGS_A)
+	var skel_b: Array = SKELETON_BODY.duplicate()
+	skel_b.append_array(SKELETON_LEGS_B)
+	var skel_rise: Array = []
+	for i in 7:
+		skel_rise.append("................")
+	for i in 9:
+		skel_rise.append(skel_a[i])
+	_save_strip([skel_a, skel_b, skel_rise], "res://art/skeleton.png")
 	print("Sprites generados en res://art/")
 	quit()
 

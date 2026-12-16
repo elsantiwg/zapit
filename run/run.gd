@@ -46,14 +46,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("debug_toggle_anchor"):
 		# Atajo de prueba: activar / desactivar el Ancla en plena partida.
-		if RunState.has_item(&"ancla"):
-			RunState.remove_item(&"ancla")
-		else:
-			RunState.add_item(&"ancla")
-	elif Platform.is_debug_build() and event.is_action_pressed("debug_spawn_elite"):
+		_toggle_item(&"ancla")
+	elif not Platform.is_debug_build():
+		return
+	elif event.is_action_pressed("debug_toggle_mirror"):
+		_toggle_item(&"espejo_agrietado")  # F4
+	elif event.is_action_pressed("debug_toggle_clock"):
+		_toggle_item(&"reloj_ermitano")  # F5
+	elif event.is_action_pressed("debug_toggle_lantern"):
+		_toggle_item(&"linterna_almas")  # F6
+	elif event.is_action_pressed("debug_spawn_elite"):
 		_elite_spawner.spawn_near_player()  # F2
-	elif Platform.is_debug_build() and event.is_action_pressed("debug_skip_minute"):
+	elif event.is_action_pressed("debug_skip_minute"):
 		RunState.run_time += 60.0  # F3
+
+
+## Atajo de prueba: activa o desactiva un objeto raro sin esperar al cofre.
+func _toggle_item(id: StringName) -> void:
+	if RunState.has_item(id):
+		RunState.remove_item(id)
+	else:
+		RunState.add_item(id)
 
 
 func _on_player_died() -> void:

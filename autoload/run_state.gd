@@ -69,6 +69,7 @@ func end_run(result: String) -> void:
 	if not running:
 		return
 	running = false
+	time_scale = 1.0
 	for effect in effects:
 		effect.on_run_end(result)
 
@@ -107,6 +108,10 @@ func _process(delta: float) -> void:
 		return
 	for effect in effects:
 		effect.process(delta)
+	# La velocidad del mundo se recalcula cada cuadro (Reloj del Ermitaño).
+	time_scale = 1.0
+	for effect in effects:
+		time_scale = effect.modify_time_scale(time_scale)
 	run_time += delta * time_scale
 
 

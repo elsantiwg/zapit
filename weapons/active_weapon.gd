@@ -57,6 +57,7 @@ func _fire() -> void:
 	Projectile.spawn(global_position + direction * 8.0, direction, projectile_speed,
 			roundi(RunState.stat(&"active_damage", damage)),
 			roundi(RunState.stat(&"active_pierce", pierce)),
-			RunState.stat(&"active_projectile_radius", projectile_radius), Color("ffcf5a"))
+			RunState.stat(&"active_projectile_radius", projectile_radius), Color("ffcf5a"),
+			Projectile.SOURCE_ACTIVE)
 	ammo -= 1
 	_cooldown_left = fire_cooldown
