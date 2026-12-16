@@ -7,14 +7,16 @@ extends Node
 ## 2. Jugar. Partida 1 (~40 s): dispara, menú de pausa, subida de nivel de golpe
 ##    (3 paneles; Esc no debe abrir la pausa encima), Ancla, Farol, muerte.
 ## 3. Pantalla final: foco en Reintentar, Esc no abre la pausa, R reintenta.
-## 4. Partida 2: recibe Oro y un objeto; pausa > Volver al menú > Sí -> reglas de abandono.
+## 4. Partida 2: élite del minuto 5 (embestida, flecha), cofre + subida de nivel a la vez,
+##    Oro, portal que caduca, élite del minuto 10, "Dejarlo", extracción y resumen.
+## 5. Partida 3: recibe Oro y un objeto; pausa > Volver al menú > Sí -> reglas de abandono.
 ##
 ## Usa un perfil de guardado aparte (Platform.use_test_profile): no toca el guardado real.
 
 ## Cuadros que espera con el panel abierto antes de elegir (más que INPUT_DELAY).
 const PANEL_WAIT_FRAMES := 30
 ## Límite total de cuadros: si algo se atasca, falla en vez de colgarse.
-const MAX_TOTAL_FRAMES := 9000
+const MAX_TOTAL_FRAMES := 15000
 
 var _phase := "setup"
 var _frame := 0
@@ -42,6 +44,7 @@ func _ready() -> void:
 	MetaState.load_game()
 	Settings.load_settings()
 	_check_roll()
+	_check_chest_roll()
 	_start.call_deferred()
 
 
@@ -194,18 +197,34 @@ func _test_end_and_abandon() -> void:
 	if not get_tree().paused:
 		_fail("fin: el juego dejó de estar en pausa en la pantalla final")
 
-	# R = Reintentar -> partida 2.
+	# R = Reintentar -> partida 2 (élites, cofres, portal y extracción).
 	var old_scene_id := get_tree().current_scene.get_instance_id()
 	await _tap("restart")
 	await _wait_for_scene(Game.RUN_SCENE, old_scene_id)
 	if get_tree().paused or not RunState.running:
 		_fail("reintentar: la partida 2 no empezó bien")
-
-	# Partida 2: Oro e item encontrados, luego abandonar desde la pausa.
 	await _frames(10)
+	await _test_elite_flow()
+
+	# Pantalla de fin de la extracción: Reintentar con Enter -> partida 3.
+	end = get_tree().get_first_node_in_group("end_screen")
+	if end == null or not end.is_shown:
+		_fail("extracción: no se mostró la pantalla de fin")
+		_finish()
+		return
+	_expect_focus(end.retry_button, "extracción: el foco no está en Reintentar")
+	old_scene_id = get_tree().current_scene.get_instance_id()
+	await _tap("ui_accept")
+	await _wait_for_scene(Game.RUN_SCENE, old_scene_id)
+	await _frames(10)
+
+	# Partida 3: objetos nuevos; luego Oro e item encontrados y abandonar desde la pausa.
+	await _test_new_items()
 	var gold_before := MetaState.get_gold()
+	var storage_before := MetaState.get_storage().duplicate()
 	RunState.add_gold(100)
-	RunState.add_item(&"ancla", true)
+	if not RunState.has_item(&"ancla"):
+		RunState.add_item(&"ancla", true)
 	pause = get_tree().get_first_node_in_group("pause_menu")
 	await _tap("pause")
 	await _tap("ui_down")
@@ -214,6 +233,7 @@ func _test_end_and_abandon() -> void:
 	if not pause.is_confirming:
 		_fail("abandonar: Volver al menú no pidió confirmación")
 	_expect_focus(pause.confirm_no_button, "abandonar: la confirmación no empieza en No")
+	var unsecured := RunState.gold_unsecured  # en pausa: ya no cambia
 	await _tap("ui_down")
 	await _tap("ui_accept")  # Sí, abandonar
 	await _wait_for_scene(Game.MENU_SCENE)
@@ -221,17 +241,222 @@ func _test_end_and_abandon() -> void:
 
 	var gold_after := MetaState.get_gold()
 	var saved: Dictionary = Platform.load_data("meta")
-	print("Abandono: Oro %d -> %d · Almacén %s · partidas %d" % [
-		gold_before, gold_after, MetaState.get_storage(), int(saved.stats.runs)])
-	if gold_after != gold_before + 50:
-		_fail("abandonar: se esperaba +50 de Oro y hubo %+d" % (gold_after - gold_before))
-	if "ancla" in MetaState.get_storage():
-		_fail("abandonar: el objeto encontrado llegó al Almacén")
-	if int(saved.stats.runs) != 2:
+	print("Abandono: Oro %d -> %d (sin asegurar %d) · Almacén %s · partidas %d" % [
+		gold_before, gold_after, unsecured, MetaState.get_storage(), int(saved.stats.runs)])
+	if gold_after != gold_before + int(unsecured * 0.5):
+		_fail("abandonar: se esperaba +%d de Oro y hubo %+d" % [int(unsecured * 0.5), gold_after - gold_before])
+	if MetaState.get_storage() != storage_before:
+		_fail("abandonar: un objeto encontrado llegó al Almacén")
+	if int(saved.stats.runs) != 3:
 		_fail("abandonar: el guardado no registró la partida abandonada")
 	if RunState.running or get_tree().paused:
 		_fail("abandonar: el menú quedó en pausa o con la partida en curso")
 	_finish()
+
+
+# --- Partida 2: élites, cofres, portal y extracción --------------------------------
+
+func _test_elite_flow() -> void:
+	var player: Player = get_tree().get_first_node_in_group("player")
+	player.hp = 1000000  # que no muera durante la prueba
+	var chest_panel: ChestPanel = get_tree().get_first_node_in_group("chest_panel")
+	var level_panel: LevelUpPanel = get_tree().get_first_node_in_group("level_up_panel")
+	var pause: PauseMenu = get_tree().get_first_node_in_group("pause_menu")
+
+	# Élite del minuto 5 adelantando el reloj.
+	RunState.run_time = 299.5
+	var elite: EliteEnemy = await _wait_for_node("elites", 120)
+	if elite == null:
+		_fail("élite: no apareció en el minuto 5")
+		return
+	await _frames(2)
+	var indicators: OffscreenIndicators = _find_indicators()
+	if indicators == null or indicators.visible_count < 1:
+		_fail("élite: no hay flecha en el borde de la pantalla")
+	if not await _wait_until(func() -> bool: return elite.charges_done >= 1, 600):
+		_fail("élite: no embistió en 10 s")
+
+	# Matarlo: cofre, portal y Oro.
+	var gold_before := RunState.gold_unsecured
+	elite.take_damage(999999)
+	var chest: Chest = await _wait_for_node("chests", 30)
+	var portal: ExtractionPortal = await _wait_for_node("portal", 30)
+	if chest == null or portal == null:
+		_fail("élite: no soltó cofre o no se abrió el portal")
+		return
+	var portal_distance := portal.global_position.distance_to(player.global_position)
+	if portal_distance < ExtractionPortal.MIN_DISTANCE - 1.0:
+		_fail("portal: demasiado cerca del jugador (%d px)" % portal_distance)
+
+	# Cofre y subida de nivel en el mismo cuadro: primero el cofre.
+	player.global_position = chest.global_position
+	RunState.add_xp(RunState.xp_to_next_level() - RunState.xp)
+	if not await _wait_until(func() -> bool: return chest_panel.is_open, 30):
+		_fail("cofre: no se abrió al tocarlo")
+		print("  cofre válido=%s jugador=%s cofre=%s ventana=%s nivel=%s pausa=%s" % [
+			is_instance_valid(chest), player.global_position,
+			chest.global_position if is_instance_valid(chest) else Vector2.ZERO,
+			Game.is_modal_open(), level_panel.is_open, get_tree().paused])
+		return
+	if level_panel.is_open:
+		_fail("cofre: se abrió el panel de nivel a la vez que el cofre")
+	if not Game.is_paused_for(&"chest"):
+		_fail("cofre: no pausó el juego")
+	var first_item := chest_panel.current_item
+	if first_item and (not RunState.has_item(first_item.id) or first_item.id not in RunState.found_items):
+		_fail("cofre: el objeto no se activó como encontrado")
+	await _tap("pause")
+	if pause.is_open:
+		_fail("cofre: Esc abrió el menú de pausa encima del cofre")
+	await _frames(25)
+	await _tap("ui_accept")  # ¡A por ello!
+	if chest_panel.is_open:
+		_fail("cofre: Enter no cerró el panel")
+	if not await _wait_until(func() -> bool: return level_panel.is_open, 10):
+		_fail("cofre: la subida de nivel pendiente no se abrió después del cofre")
+	await _wait_until(func() -> bool:
+		return not level_panel.is_open and RunState.pending_level_ups == 0, 600)
+	if not await _wait_until(func() -> bool: return RunState.gold_unsecured >= gold_before + 30, 120):
+		_fail("oro: no se recogió el Oro del élite (%d)" % (RunState.gold_unsecured - gold_before))
+
+	# El portal se cierra a los 30 s.
+	var portal_id := portal.get_instance_id()
+	RunState.run_time += ExtractionPortal.DURATION + 1.0
+	if not await _wait_until(func() -> bool: return not is_instance_id_valid(portal_id), 30):
+		_fail("portal: no se cerró a los 30 s")
+
+	# Élite del minuto 10: segundo cofre (si da objeto, se prueba "Dejarlo") y extracción.
+	RunState.run_time = 599.5
+	elite = await _wait_for_node("elites", 120)
+	if elite == null:
+		_fail("élite: no apareció en el minuto 10")
+		return
+	elite.take_damage(999999)
+	chest = await _wait_for_node("chests", 30)
+	portal = await _wait_for_node("portal", 30)
+	if chest == null or portal == null:
+		_fail("élite 2: no soltó cofre o no se abrió el portal")
+		return
+	player.global_position = chest.global_position
+	if not await _wait_until(func() -> bool: return chest_panel.is_open, 60):
+		_fail("cofre 2: no se abrió")
+		return
+	var second_item := chest_panel.current_item
+	await _frames(25)
+	if second_item:
+		var gold_b := RunState.gold_unsecured
+		await _tap("ui_down")
+		await _tap("ui_accept")  # Dejarlo
+		if RunState.has_item(second_item.id):
+			_fail("cofre: Dejarlo no quitó el objeto")
+		if RunState.gold_unsecured != gold_b + ChestPanel.REJECT_GOLD:
+			_fail("cofre: Dejarlo no dio %d de Oro" % ChestPanel.REJECT_GOLD)
+	else:
+		await _tap("ui_accept")
+	await _wait_until(func() -> bool:
+		return not chest_panel.is_open and not level_panel.is_open and RunState.pending_level_ups == 0, 600)
+
+	# Extracción.
+	var found := RunState.found_items.duplicate()
+	var meta_gold_before := MetaState.get_gold()
+	player.global_position = portal.global_position
+	if not await _wait_until(func() -> bool: return not RunState.running, 120):
+		_fail("portal: entrar no terminó la partida")
+		return
+	await _frames(3)
+	var s := RunState.last_summary
+	print("Extracción: ", s)
+	if s.get("result") != "extracted":
+		_fail("portal: el resultado no fue 'extracted'")
+	for id in found:
+		if String(id) not in MetaState.get_storage():
+			_fail("extracción: %s no llegó al Almacén" % id)
+	if MetaState.get_gold() != meta_gold_before + RunState.gold_unsecured + int(s.duplicate_gold):
+		_fail("extracción: el Oro no se aseguró completo")
+	if int(s.gold_gained) != RunState.gold_unsecured:
+		_fail("extracción: el resumen no muestra el Oro ganado")
+
+
+## Corazón de Gólem y Arcabuz del Verdugo.
+func _test_new_items() -> void:
+	var player: Player = get_tree().get_first_node_in_group("player")
+	var weapon: ActiveWeapon = player.get_node("ActiveWeapon")
+
+	# Corazón de Gólem: no cura, pero a los 60 s recupera toda la vida.
+	RunState.add_item(&"corazon_golem")
+	player.hp = 40
+	player.heal(30)
+	if player.hp != 40:
+		_fail("gólem: dejó curarse (%d)" % player.hp)
+	RunState.run_time += 61.0
+	if not await _wait_until(func() -> bool: return player.hp == player.get_max_hp(), 300):
+		_fail("gólem: no recuperó toda la vida a los 60 s")
+	RunState.remove_item(&"corazon_golem")
+	player.hp = 40
+	player.heal(10)
+	if player.hp != 50:
+		_fail("gólem: al quitarlo no se puede volver a curar")
+
+	# Arcabuz del Verdugo: 3 balas, mucho daño, atraviesa todo; +1 bala al matar un élite.
+	var normal_max := weapon.get_max_ammo()
+	RunState.add_item(&"arcabuz_verdugo")
+	await _frames(2)
+	print("Arcabuz: munición %d/%d · daño %d · perforación %d" % [weapon.ammo, weapon.get_max_ammo(),
+		roundi(RunState.stat(&"active_damage", weapon.damage)), roundi(RunState.stat(&"active_pierce", weapon.pierce))])
+	if weapon.get_max_ammo() >= normal_max or weapon.ammo > weapon.get_max_ammo():
+		_fail("arcabuz: no cambió la munición a 3 balas")
+	if RunState.stat(&"active_damage", weapon.damage) < 80.0 or RunState.stat(&"active_pierce", weapon.pierce) < 99.0:
+		_fail("arcabuz: no subió el daño o la perforación")
+	weapon.ammo = 0
+	var spawner: EliteSpawner = get_tree().current_scene.find_children("*", "EliteSpawner", true, false).front()
+	var elite := spawner.spawn_near_player()
+	await _frames(2)
+	elite.take_damage(999999)
+	await _frames(3)
+	if weapon.ammo != 1:
+		_fail("arcabuz: matar un élite no dio 1 bala (%d)" % weapon.ammo)
+	RunState.remove_item(&"arcabuz_verdugo")
+	await _frames(2)
+	if weapon.get_max_ammo() != normal_max:
+		_fail("arcabuz: al quitarlo el arma no volvió a la normal")
+
+
+## Sorteo del cofre sin abrir una partida: proporciones de rareza, sin repetir activos.
+func _check_chest_roll() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	var all := ItemDB.all_items()
+	var present := [false, false, false, false]
+	for item in all:
+		present[item.rarity] = true
+	var total := 0.0
+	for r in 4:
+		if present[r]:
+			total += ItemDB.CHEST_RARITY_WEIGHTS[r]
+	var counts := [0, 0, 0, 0]
+	var none: Array[StringName] = []
+	for i in 3000:
+		var id := ItemDB.roll_chest_item(none, rng)
+		if id == &"":
+			_fail("cofre: el sorteo no dio objeto con todos disponibles")
+			return
+		counts[ItemDB.get_item(id).rarity] += 1
+	print("Cofre: sorteos por rareza (común, poco común, raro, legendario) ", counts)
+	for r in 4:
+		if present[r]:
+			var expected: float = ItemDB.CHEST_RARITY_WEIGHTS[r] / total
+			if absf(counts[r] / 3000.0 - expected) > 0.03:
+				_fail("cofre: rareza %d sale %.2f y se esperaba %.2f" % [r, counts[r] / 3000.0, expected])
+	var exclude: Array[StringName] = [all[0].id]
+	for i in 500:
+		if ItemDB.roll_chest_item(exclude, rng) == all[0].id:
+			_fail("cofre: ofreció un objeto que ya está activo")
+			break
+	var every: Array[StringName] = []
+	for item in all:
+		every.append(item.id)
+	if ItemDB.roll_chest_item(every, rng) != &"":
+		_fail("cofre: con todo activo no dio Oro")
 
 
 # --- Panel de subida de nivel ----------------------------------------------------
@@ -375,6 +600,32 @@ func _wait_for_scene(path: String, previous_id := 0) -> Node:
 	_fail("no se llegó a la escena %s" % path)
 	_finish()
 	return null
+
+
+## Espera hasta `frames` cuadros a que haya un nodo en `group` (que no se esté borrando).
+func _wait_for_node(group: String, frames: int) -> Node:
+	for i in frames:
+		for node in get_tree().get_nodes_in_group(group):
+			if not node.is_queued_for_deletion():
+				return node
+		await get_tree().process_frame
+	return null
+
+
+## Espera hasta `frames` cuadros a que `condition` sea verdadera. Devuelve si lo fue.
+func _wait_until(condition: Callable, frames: int) -> bool:
+	for i in frames:
+		if condition.call():
+			return true
+		await get_tree().process_frame
+	return condition.call()
+
+
+func _find_indicators() -> OffscreenIndicators:
+	var hud := get_tree().current_scene.get_node_or_null("HUD")
+	if hud == null:
+		return null
+	return hud.find_children("*", "OffscreenIndicators", true, false).front() as OffscreenIndicators
 
 
 func _frames(n: int) -> void:

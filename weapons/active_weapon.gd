@@ -24,6 +24,7 @@ var _cooldown_left := 0.0
 
 func _ready() -> void:
 	ammo = max_ammo
+	EventBus.active_ammo_granted.connect(_on_ammo_granted)
 
 
 func _process(delta: float) -> void:
@@ -31,6 +32,8 @@ func _process(delta: float) -> void:
 		return
 	_cooldown_left -= delta
 
+	# Si un objeto baja la munición máxima (p. ej. el Arcabuz), sobra munición.
+	ammo = mini(ammo, get_max_ammo())
 	if ammo < get_max_ammo():
 		recharge_progress += delta / RunState.stat(&"active_recharge_time", recharge_time)
 		if recharge_progress >= 1.0:
@@ -45,9 +48,15 @@ func get_max_ammo() -> int:
 	return roundi(RunState.stat(&"active_max_ammo", max_ammo))
 
 
+func _on_ammo_granted(amount: int) -> void:
+	ammo = mini(ammo + amount, get_max_ammo())
+
+
 func _fire() -> void:
 	var direction := GameInput.get_aim_direction(_player)
 	Projectile.spawn(global_position + direction * 8.0, direction, projectile_speed,
-			roundi(RunState.stat(&"active_damage", damage)), pierce, projectile_radius, Color("ffcf5a"))
+			roundi(RunState.stat(&"active_damage", damage)),
+			roundi(RunState.stat(&"active_pierce", pierce)),
+			RunState.stat(&"active_projectile_radius", projectile_radius), Color("ffcf5a"))
 	ammo -= 1
 	_cooldown_left = fire_cooldown

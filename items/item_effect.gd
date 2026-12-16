@@ -9,7 +9,6 @@ extends RefCounted
 ##
 ## Ganchos que se añadirán en los siguientes pasos:
 ## - on_chest_opened(items) -> items      (Llave Maestra)
-## - on_player_damaged / can_heal         (Corazón de Gólem)
 
 var data: ItemData
 
@@ -49,6 +48,23 @@ func on_projectile_hit_wall(_projectile: Projectile) -> bool:
 
 func on_enemy_killed(_enemy: Node2D) -> void:
 	pass
+
+
+## ¿Puede curarse el jugador? (Corazón de Gólem: nunca.) No afecta a restore_full_hp().
+func can_heal(_player: Player) -> bool:
+	return true
+
+
+## Cambia el valor BASE de un número de la partida, antes de las mejoras de nivel
+## (ver RunState.stat). Así las mejoras se suman encima (p. ej. Arcabuz + Cartuchera).
+func modify_base_stat(_id: StringName, base: float) -> float:
+	return base
+
+
+## Texto corto que el HUD muestra mientras el objeto está activo (p. ej. un contador).
+## Vacío = no muestra nada.
+func hud_status() -> String:
+	return ""
 
 
 ## Cambia las mejoras que ofrece el panel de subida de nivel (p. ej. Moneda de Dos Caras).

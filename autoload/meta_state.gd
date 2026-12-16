@@ -39,12 +39,21 @@ func get_storage() -> Array:
 
 
 ## Añade objetos al Almacén. Un duplicado se convierte en Oro (no se acumula).
-func store_items(ids: Array) -> void:
-	for id: String in ids:
+## Devuelve qué pasó, para el resumen de fin de partida:
+## { "stored": [ids guardados], "duplicates": [ids repetidos], "gold": Oro por repetidos }
+func store_items(ids: Array) -> Dictionary:
+	var result := {"stored": [], "duplicates": [], "gold": 0}
+	for raw_id: Variant in ids:
+		var id := String(raw_id)  # el guardado usa String; RunState usa StringName
 		if id in data.storage:
-			add_gold(ItemDB.duplicate_gold_value(StringName(id)))
+			var gold := ItemDB.duplicate_gold_value(StringName(id))
+			add_gold(gold)
+			result.gold += gold
+			result.duplicates.append(id)
 		else:
 			data.storage.append(id)
+			result.stored.append(id)
+	return result
 
 
 ## IDs que el jugador lleva en la Mochila al entrar a la mazmorra.

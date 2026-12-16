@@ -15,5 +15,11 @@ signal upgrade_chosen(upgrade: UpgradeData, new_level: int)
 signal item_added(item: ItemData)
 signal item_removed(item: ItemData)
 signal run_ended(result: String)
+signal elite_spawned(elite: Node2D)
+signal elite_killed(elite: Node2D)
+## El jugador entró en el portal de extracción (Run termina la partida).
+signal player_extracted
+## Un objeto da balas al arma activa (p. ej. Arcabuz del Verdugo al matar un élite).
+signal active_ammo_granted(amount: int)
 
 @warning_ignore_restore("unused_signal")

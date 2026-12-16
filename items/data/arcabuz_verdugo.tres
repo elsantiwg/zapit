@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://items/effects/executioner_arquebus_effect.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"arcabuz_verdugo"
+display_name = "Arcabuz del Verdugo"
+rarity = 2
+description = "Tu arma activa pasa a tener 3 balas enormes que lo atraviesan todo y hacen muchísimo daño. Recarga 1 bala cada 90 s o al matar un élite."
+effect_script = ExtResource("2_effect")

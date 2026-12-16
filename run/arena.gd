@@ -30,6 +30,41 @@ func get_inner_rect() -> Rect2:
 	return Rect2(Vector2(WALL, WALL), SIZE - Vector2(WALL, WALL) * 2.0)
 
 
+## ¿Está `pos` dentro de la arena y a más de `margin` de muros y pilares?
+## Geometría pura (sin física): sirve para colocar enemigos, cofres y portales.
+static func is_free(pos: Vector2, margin := 8.0) -> bool:
+	var inner := Rect2(Vector2(WALL, WALL), SIZE - Vector2(WALL, WALL) * 2.0).grow(-margin)
+	if not inner.has_point(pos):
+		return false
+	for pillar in PILLARS:
+		if pillar.grow(margin).has_point(pos):
+			return false
+	return true
+
+
+## El punto libre más cercano a `pos` (busca en anillos crecientes).
+static func nearest_free(pos: Vector2, margin := 8.0) -> Vector2:
+	if is_free(pos, margin):
+		return pos
+	for r in range(8, 400, 8):
+		for i in 16:
+			var candidate := pos + Vector2.from_angle(TAU * i / 16.0) * r
+			if is_free(candidate, margin):
+				return candidate
+	return SIZE / 2.0
+
+
+## Un punto libre a una distancia entre `min_dist` y `max_dist` de `center`.
+## Si no encuentra ninguno en `tries` intentos, devuelve el punto libre más cercano.
+static func random_free_point(center: Vector2, min_dist: float, max_dist: float,
+		margin := 16.0, tries := 40) -> Vector2:
+	for i in tries:
+		var candidate := center + Vector2.from_angle(randf() * TAU) * randf_range(min_dist, max_dist)
+		if is_free(candidate, margin):
+			return candidate
+	return nearest_free(center + Vector2.from_angle(randf() * TAU) * min_dist, margin)
+
+
 func _wall_rects() -> Array[Rect2]:
 	return [
 		Rect2(0, 0, SIZE.x, WALL),

@@ -35,6 +35,11 @@ func quit() -> void:
 	backend.quit()
 
 
+## true en el editor y en exportaciones de depuración (para los atajos F2, F3…).
+func is_debug_build() -> bool:
+	return OS.is_debug_build()
+
+
 ## Solo para pruebas: guarda en una carpeta aparte (vacía al activarla),
 ## así la prueba rápida nunca toca el guardado real del jugador.
 func use_test_profile() -> void:

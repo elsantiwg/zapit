@@ -28,6 +28,10 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - **Mejoras de nivel**: `UpgradeData` (`.tres` en `upgrades/data/`, con `StatModifier`) + catálogo `UpgradeDB`. Las armas y el jugador guardan valores base en `@export` y leen el valor final con `RunState.stat(id, base)`; **ninguna mejora modifica un arma a mano**. Las armas nuevas se añaden al jugador vía `weapon_script`. Las mejoras son de partida (nunca tocan `MetaState`).
 - **Clases nuevas (`class_name`)**: tras crearlas, ejecutar `--headless --import` (o abrir el editor) para registrarlas antes de la prueba rápida.
 - **Guardado**: JSON, IDs (no rutas `res://`), escritura atómica (`.tmp` → `.bak` → final), solo en puntos seguros (fin de partida, campamento). Nunca `ResourceSaver` ni `store_var` de objetos para guardar progreso.
+- **Ventanas modales** (subida de nivel, cofre): solo una a la vez. `Game.is_modal_open()`; al cerrar una, `Game.modal_closed` avisa a las que esperan. El cofre va antes que la subida de nivel del mismo cuadro.
+- **Recogibles** heredan de `Pickup` (imán + `_collect()`): `XpOrb`, `GoldCoin`. Lo que deba señalarse con flecha fuera de pantalla entra al grupo `tracked` con `indicator_color`.
+- **Enemigos**: `Enemy` tiene métodos virtuales (`_make_sprite`, `_compute_velocity`, `_current_contact_damage`, `_drop_loot`); los élites heredan de él (`EliteEnemy`).
+- **Objetos que cambian un arma**: gancho `modify_base_stat(id, base)` (cambia el valor base antes de las mejoras), nunca tocando el arma. `can_heal` para bloquear curación.
 - Renderer: GL Compatibility (necesario para web y móvil).
 
 ## Capas de física
@@ -59,6 +63,6 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - [x] Paso 2: panel de subida de nivel (elegir 1 de 3): 10 mejoras + Pan Duro (consuelo), cola de subidas, ratón / teclas 1-2-3 / mando, gancho `on_level_up(options)`, arma nueva Farol Ardiente (aura). El Ancla se combina con Dagas Gemelas (8 × abanico).
   - Pendiente para más adelante: Polillas de Llama (proyectil orbital); curar vía gancho cuando llegue el Corazón de Gólem.
 - [x] Paso 2.5: menú principal (Jugar, Opciones con pantalla completa, Salir), menú de pausa con confirmación al abandonar, pantalla de fin con Reintentar / Menú / R. Ratón, teclado y mando. Autoloads `Game` y `Settings`.
-- [ ] Paso 3: Élites, cofres y portal de extracción.
-- [ ] Paso 4: resto de los 6 objetos iniciales.
+- [x] Paso 3: élites (Carnero: embiste con aviso) en 5:00 y 10:00 con flecha al borde de la pantalla → Oro + cofre (60/30/10, sin repetir activos; si no queda nada, Oro; `Dejarlo (+15 Oro)`) + portal de extracción de 30 s (reloj de partida). Monedas de Oro, HUD `A salvo` / `En riesgo`, resumen al terminar. Objetos: Corazón de Gólem y Arcabuz del Verdugo. Depuración: F2 élite al lado, F3 +1 minuto (solo en debug).
+- [ ] Paso 4: resto de los objetos iniciales (Espejo Agrietado, Reloj del Ermitaño, Linterna de Almas).
 - [ ] Paso 5: jefe y campamento (Almacén, Mochila, tienda de mejoras).

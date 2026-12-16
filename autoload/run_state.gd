@@ -25,6 +25,12 @@ var found_items: Array[StringName] = []
 
 ## Nodo donde se añaden proyectiles, enemigos y recogibles. Lo asigna Run.
 var world: Node2D
+## El jugador de la partida actual. Lo asigna Run (para objetos como el Corazón de Gólem).
+var player: Player
+
+## Resumen de la última partida terminada (lo muestra la pantalla de fin):
+## result, secured, duplicates, duplicate_gold, lost, gold_gained, gold_lost, loadout.
+var last_summary: Dictionary = {}
 
 ## Mejoras de nivel elegidas en esta partida: { id: nivel }. Se pierden al terminar.
 var upgrade_levels: Dictionary = {}
@@ -66,12 +72,28 @@ func end_run(result: String) -> void:
 	for effect in effects:
 		effect.on_run_end(result)
 
+	var summary := {
+		"result": result,
+		"secured": [], "duplicates": [], "duplicate_gold": 0,
+		"lost": [], "gold_gained": 0, "gold_lost": 0,
+		"loadout": MetaState.get_loadout().duplicate(),
+	}
 	match result:
 		"extracted", "victory":
-			MetaState.store_items(found_items)
+			var stored := MetaState.store_items(found_items)
+			summary.secured = stored.stored
+			summary.duplicates = stored.duplicates
+			summary.duplicate_gold = stored.gold
 			MetaState.add_gold(gold_unsecured)
+			summary.gold_gained = gold_unsecured
 		"died", "abandoned":
-			MetaState.add_gold(int(gold_unsecured * DEATH_GOLD_KEPT))
+			var kept := int(gold_unsecured * DEATH_GOLD_KEPT)
+			MetaState.add_gold(kept)
+			summary.gold_gained = kept
+			summary.gold_lost = gold_unsecured - kept
+			for id in found_items:
+				summary.lost.append(String(id))
+	last_summary = summary
 
 	var stats: Dictionary = MetaState.data.stats
 	stats.runs = int(stats.runs) + 1
@@ -121,22 +143,29 @@ func has_item(id: StringName) -> bool:
 
 # --- Ganchos: las armas y enemigos preguntan aquí ---------------------------
 
-func can_auto_attack(player: Player) -> bool:
+func can_auto_attack(p_player: Player) -> bool:
 	for effect in effects:
-		if not effect.can_auto_attack(player):
+		if not effect.can_auto_attack(p_player):
 			return false
 	return true
 
 
-func modify_targeting(player: Player, direction: Vector2) -> Vector2:
+func can_heal(p_player: Player) -> bool:
 	for effect in effects:
-		direction = effect.modify_targeting(player, direction)
+		if not effect.can_heal(p_player):
+			return false
+	return true
+
+
+func modify_targeting(p_player: Player, direction: Vector2) -> Vector2:
+	for effect in effects:
+		direction = effect.modify_targeting(p_player, direction)
 	return direction
 
 
-func modify_auto_attack_directions(player: Player, directions: Array[Vector2]) -> Array[Vector2]:
+func modify_auto_attack_directions(p_player: Player, directions: Array[Vector2]) -> Array[Vector2]:
 	for effect in effects:
-		directions = effect.modify_auto_attack_directions(player, directions)
+		directions = effect.modify_auto_attack_directions(p_player, directions)
 	return directions
 
 
@@ -184,13 +213,17 @@ func add_gold(amount: int) -> void:
 
 # --- Mejoras de nivel --------------------------------------------------------
 
-## Valor final de un número de la partida: (base + sumas) × productos de las mejoras.
+## Valor final de un número de la partida:
+##   1. los objetos raros pueden cambiar el valor base (ItemEffect.modify_base_stat);
+##   2. después se aplican las mejoras de nivel: (base + sumas) × productos.
 ## Las armas y el jugador guardan su valor base (editable en el Inspector) y
-## siempre leen el final aquí; ninguna mejora modifica un arma a mano.
+## siempre leen el final aquí; ninguna mejora ni objeto modifica un arma a mano.
 ## Valores usados: auto_cooldown, auto_projectiles, auto_pierce, active_max_ammo,
-## active_recharge_time, active_damage, player_speed, player_max_hp,
-## xp_magnet_radius, lantern_radius, lantern_damage.
+## active_recharge_time, active_damage, active_pierce, active_projectile_radius,
+## player_speed, player_max_hp, xp_magnet_radius, lantern_radius, lantern_damage.
 func stat(id: StringName, base: float) -> float:
+	for effect in effects:
+		base = effect.modify_base_stat(id, base)
 	return (base + float(_stat_add.get(id, 0.0))) * float(_stat_mult.get(id, 1.0))
 
 

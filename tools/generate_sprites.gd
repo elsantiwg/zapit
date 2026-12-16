@@ -29,6 +29,17 @@ const PALETTE := {
 	"d": "2f7f9a", # borde del alma
 	"s": "6fd3e8", # alma
 	"S": "e0fbff", # núcleo del alma
+	# Carnero de Hierro (élite)
+	"I": "6b7388", # hierro
+	"i": "454a5c", # hierro en sombra
+	"L": "9aa3b8", # placas y remaches
+	"O": "d9a93a", # cuerno
+	"o": "8a6a1a", # cuerno en sombra
+	"e": "ff4b3a", # ojo rojo
+	# Cofre y moneda
+	"N": "b07a3a", # madera clara
+	"n": "7a4f26", # madera
+	"u": "c8962a", # oro en sombra
 }
 
 # --- Farolero: 16x16, el cuerpo (filas 0-13) y las piernas (filas 14-15) van por separado.
@@ -81,6 +92,84 @@ const BITER := [
 	"....KKKKKKKK....",
 ]
 
+# --- Carnero de Hierro: 24x24, mira a la derecha. Cuerpo (filas 0-21) y patas (22-23).
+const RAM_BODY := [
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"........................",
+	"...............KKKKK....",
+	"..............KiiiiiK...",
+	"....KKKKKKKKKKOOOiiIIK..",
+	"...KLLLLLLLLKOooOKIIIIK.",
+	"..KLIIIIIIIIKOoKoOKIIeIK",
+	"..KLIIiIIIIIKOoooOKIIIIK",
+	"..KLIIIILIIIKKOOOKiIIIK.",
+	"..KiIIIIIIIIIIKKKiiiiK..",
+	"..KiiIIIIIIIIIIiiK......",
+	"..KiiiiiiiiiiiiiiK......",
+	"...KKKKKKKKKKKKKK.......",
+]
+const RAM_LEGS_A := [
+	"....KiK.KiK..KiK.KiK....",
+	"....KKK.KKK..KKK.KKK....",
+]
+const RAM_LEGS_B := [
+	"...KiK..KiK.KiK...KiK...",
+	"...KKK..KKK.KKK...KKK...",
+]
+
+# --- Cofre: 12x10, cerrado y abierto.
+const CHEST_CLOSED := [
+	"............",
+	"..KKKKKKKK..",
+	".KNNNNNNNNK.",
+	".KnnnnnnnnK.",
+	"KKKKKGGKKKKK",
+	"KNNNNGGNNNNK",
+	"KnnnnKKnnnnK",
+	"KnnnnnnnnnnK",
+	"KnnnnnnnnnnK",
+	"KKKKKKKKKKKK",
+]
+const CHEST_OPEN := [
+	"..KKKKKKKK..",
+	".KnnnnnnnnK.",
+	".KKKKKKKKKK.",
+	"KYYGYYGYYYYK",
+	"KNNNNNNNNNNK",
+	"KnnnnnnnnnnK",
+	"KnnnnnnnnnnK",
+	"KnnnnnnnnnnK",
+	"KnnnnnnnnnnK",
+	"KKKKKKKKKKKK",
+]
+
+# --- Moneda: 6x6, de frente y de canto (gira).
+const COIN_A := [
+	".KKKK.",
+	"KGGGuK",
+	"KGuGuK",
+	"KGuGuK",
+	"KuuuuK",
+	".KKKK.",
+]
+const COIN_B := [
+	"..KK..",
+	".KGuK.",
+	".KGuK.",
+	".KGuK.",
+	".KuuK.",
+	"..KK..",
+]
+
 # --- Alma: 6x6, dos cuadros.
 const SOUL_A := [
 	"..dd..",
@@ -114,6 +203,14 @@ func _init() -> void:
 	# Mordisco: estirado y aplastado.
 	_save_strip([BITER, _squash(BITER, 9)], "res://art/enemy.png")
 	_save_strip([SOUL_A, SOUL_B], "res://art/xp_orb.png")
+	# Carnero de Hierro: caminar 0-1, agacharse antes de embestir 2.
+	var ram_a: Array = RAM_BODY.duplicate()
+	ram_a.append_array(RAM_LEGS_A)
+	var ram_b: Array = RAM_BODY.duplicate()
+	ram_b.append_array(RAM_LEGS_B)
+	_save_strip([ram_a, ram_b, _squash(ram_a, 19)], "res://art/elite.png")
+	_save_strip([CHEST_CLOSED, CHEST_OPEN], "res://art/chest.png")
+	_save_strip([COIN_A, COIN_B], "res://art/coin.png")
 	print("Sprites generados en res://art/")
 	quit()
 

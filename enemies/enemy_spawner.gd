@@ -26,6 +26,12 @@ func _process(delta: float) -> void:
 		_spawn_one()
 
 
+## Vida de un enemigo normal en un momento de la partida: se vuelven más
+## resistentes con el tiempo. Los élites la usan como referencia.
+static func normal_hp_at(run_time: float) -> int:
+	return int(10 * (1.0 + run_time / 180.0))
+
+
 func _spawn_one() -> void:
 	if get_tree().get_node_count_in_group("enemies") >= max_enemies:
 		return
@@ -40,11 +46,10 @@ func _spawn_one() -> void:
 		var distance := randf_range(380.0, 520.0)
 		var pos := player.global_position + Vector2.from_angle(angle) * distance
 		pos = pos.clamp(arena.position, arena.end)
-		if view.has_point(pos) or _is_blocked(pos):
+		if view.has_point(pos) or not Arena.is_free(pos):
 			continue
 		var enemy: Enemy = ENEMY_SCENE.instantiate()
-		# Los enemigos se vuelven más resistentes con el tiempo.
-		enemy.max_hp = int(10 * (1.0 + RunState.run_time / 180.0))
+		enemy.max_hp = normal_hp_at(RunState.run_time)
 		RunState.world.add_child(enemy)
 		enemy.global_position = pos
 		return
@@ -56,11 +61,3 @@ func _camera_rect(player: Player) -> Rect2:
 	var center := camera.get_screen_center_position() if camera else player.global_position
 	return Rect2(center - size / 2.0, size)
 
-
-func _is_blocked(pos: Vector2) -> bool:
-	var query := PhysicsPointQueryParameters2D.new()
-	query.position = pos
-	query.collision_mask = 1  # capa "world"
-	query.collide_with_bodies = true
-	var space := get_viewport().world_2d.direct_space_state
-	return not space.intersect_point(query, 1).is_empty()

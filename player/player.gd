@@ -55,10 +55,18 @@ func get_max_hp() -> int:
 	return roundi(RunState.stat(&"player_max_hp", max_hp))
 
 
+## Curación normal: los objetos pueden impedirla (RunState.can_heal, p. ej. Corazón de Gólem).
 func heal(amount: int) -> void:
-	if dead:
+	if dead or not RunState.can_heal(self):
 		return
 	hp = mini(hp + amount, get_max_hp())
+
+
+## Recupera toda la vida sin pasar por can_heal (la usa el propio Corazón de Gólem).
+func restore_full_hp() -> void:
+	if dead:
+		return
+	hp = get_max_hp()
 
 
 func _on_upgrade_chosen(upgrade: UpgradeData, _new_level: int) -> void:

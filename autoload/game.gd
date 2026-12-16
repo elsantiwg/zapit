@@ -9,10 +9,17 @@ extends Node
 ## el suyo (release_pause). El árbol está pausado mientras quede algún motivo:
 ##   &"level_up"   panel de subida de nivel
 ##   &"pause_menu" menú de pausa (Esc / Start)
+##   &"chest"      panel del cofre
 ##   &"run_end"    pantalla de fin de partida (se borra al cambiar de escena)
+## El cofre y el panel de nivel son "ventanas que obligan a elegir": nunca se
+## muestran dos a la vez (is_modal_open / modal_closed).
+
+## Emitida al cerrarse una ventana que obliga a elegir: la siguiente en espera se abre.
+signal modal_closed
 
 const MENU_SCENE := "res://menu/main_menu.tscn"
 const RUN_SCENE := "res://run/run.tscn"
+const MODAL_REASONS: Array[StringName] = [&"level_up", &"chest"]
 
 var _pause_reasons: Dictionary = {}
 
@@ -71,12 +78,25 @@ func request_pause(reason: StringName) -> void:
 
 
 func release_pause(reason: StringName) -> void:
+	if not _pause_reasons.has(reason):
+		return
 	_pause_reasons.erase(reason)
 	_update_pause()
+	if reason in MODAL_REASONS:
+		modal_closed.emit()
 
 
 func is_paused_for(reason: StringName) -> bool:
 	return _pause_reasons.has(reason)
+
+
+## ¿Hay abierta una ventana que obliga a elegir (cofre o panel de nivel)?
+## Solo se muestra una a la vez; las demás esperan a modal_closed.
+func is_modal_open() -> bool:
+	for reason in MODAL_REASONS:
+		if _pause_reasons.has(reason):
+			return true
+	return false
 
 
 func has_any_pause() -> bool:

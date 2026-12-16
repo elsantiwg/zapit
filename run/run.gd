@@ -1,6 +1,6 @@
 extends Node2D
 ## Escena de la partida. Arranca el reloj, conecta jugador y HUD y decide
-## cuándo termina la partida.
+## cuándo termina la partida (muerte, extracción o victoria).
 ## Esta escena se pausa entera (Game es el dueño de la pausa); el HUD y los menús
 ## creados aquí se marcan a sí mismos para funcionar en pausa.
 
@@ -10,20 +10,27 @@ extends Node2D
 @onready var _camera: Camera2D = $Entities/Player/Camera2D
 
 var _end_screen: EndScreen
+var _elite_spawner: EliteSpawner
 
 
 func _ready() -> void:
 	# Menús de la partida: se crean aquí (no en el .tscn) y funcionan con el juego en pausa.
 	add_child(LevelUpPanel.new())
+	add_child(ChestPanel.new())
 	add_child(PauseMenu.new())
 	_end_screen = EndScreen.new()
 	add_child(_end_screen)
+	# Élites a los minutos 5 y 10 (y el portal cuando mueren).
+	_elite_spawner = EliteSpawner.new()
+	add_child(_elite_spawner)
 
 	RunState.world = _entities
+	RunState.player = _player
 	_hud.bind_player(_player)
 	_camera.limit_right = int(Arena.SIZE.x)
 	_camera.limit_bottom = int(Arena.SIZE.y)
 	EventBus.player_died.connect(_on_player_died)
+	EventBus.player_extracted.connect(_on_player_extracted)
 
 	RunState.start_run(MetaState.get_loadout())
 
@@ -35,12 +42,18 @@ func _process(_delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	# (Reintentar con R lo maneja EndScreen. Este nodo no recibe entrada en pausa.)
-	if event.is_action_pressed("debug_toggle_anchor") and RunState.running:
+	if not RunState.running:
+		return
+	if event.is_action_pressed("debug_toggle_anchor"):
 		# Atajo de prueba: activar / desactivar el Ancla en plena partida.
 		if RunState.has_item(&"ancla"):
 			RunState.remove_item(&"ancla")
 		else:
 			RunState.add_item(&"ancla")
+	elif Platform.is_debug_build() and event.is_action_pressed("debug_spawn_elite"):
+		_elite_spawner.spawn_near_player()  # F2
+	elif Platform.is_debug_build() and event.is_action_pressed("debug_skip_minute"):
+		RunState.run_time += 60.0  # F3
 
 
 func _on_player_died() -> void:
@@ -49,9 +62,13 @@ func _on_player_died() -> void:
 	_finish("died", "Has muerto a los %02d:%02d" % [t / 60, t % 60])
 
 
+func _on_player_extracted() -> void:
+	_finish("extracted", "¡Extracción completada!")
+
+
 func _finish(result: String, title: String) -> void:
-	var gold_before := MetaState.get_gold()
+	if not RunState.running:
+		return
 	RunState.end_run(result)
 	Game.request_pause(&"run_end")
-	_end_screen.show_result(title, "Oro total en el almacén: %d (+%d)" % [
-		MetaState.get_gold(), MetaState.get_gold() - gold_before])
+	_end_screen.show_summary(title, RunState.last_summary)

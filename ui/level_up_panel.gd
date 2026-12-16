@@ -18,6 +18,7 @@ var is_open := false
 var times_opened := 0
 
 var _input_delay_left := 0.0
+var _open_requested := false
 var _root: Control
 var _cards_box: HBoxContainer
 var _cards: Array[Button] = []
@@ -30,11 +31,20 @@ func _ready() -> void:
 	_build()
 	_root.hide()
 	EventBus.level_up.connect(_on_level_up)
+	Game.modal_closed.connect(_try_open)
 
 
+## No se abre en el acto: lo anota y lo intenta en su _process. Este panel está
+## después de las entidades en el árbol, así que si en el mismo cuadro se tocó un
+## cofre, el cofre va primero y las subidas esperan (RunState.pending_level_ups).
 func _on_level_up(_new_level: int) -> void:
-	if not is_open:
-		_open_next()
+	_open_requested = true
+
+
+func _try_open() -> void:
+	if is_open or Game.is_modal_open() or not RunState.running or RunState.pending_level_ups <= 0:
+		return
+	_open_next()
 
 
 ## Abre el siguiente panel pendiente o, si no queda ninguno, cierra y reanuda el juego.
@@ -70,6 +80,9 @@ func choose(index: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if _open_requested:
+		_open_requested = false
+		_try_open()
 	if not is_open or _input_delay_left <= 0.0:
 		return
 	_input_delay_left -= delta
