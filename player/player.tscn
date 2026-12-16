@@ -1,0 +1,31 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://player/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://weapons/auto_weapon.gd" id="2_auto"]
+[ext_resource type="Script" path="res://weapons/active_weapon.gd" id="3_active"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_player"]
+radius = 5.0
+
+[node name="Player" type="CharacterBody2D"]
+collision_layer = 2
+collision_mask = 1
+motion_mode = 1
+script = ExtResource("1_player")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_player")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+limit_left = 0
+limit_top = 0
+limit_right = 1920
+limit_bottom = 1080
+position_smoothing_enabled = true
+position_smoothing_speed = 8.0
+
+[node name="AutoWeapon" type="Node2D" parent="."]
+script = ExtResource("2_auto")
+
+[node name="ActiveWeapon" type="Node2D" parent="."]
+script = ExtResource("3_active")

@@ -1,0 +1,58 @@
+# Mazmorra Survivors — reglas para Claude
+
+Juego indie en Godot 4.8 (GDScript): roguelite / survivors-like de mazmorras en pixel art.
+Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambian reglas, no números**.
+
+## Reglas de trabajo
+- **No hagas commits ni push.** Los hace Jenpol. Puedes sugerir el mensaje de commit.
+- Antes de escribir un sistema nuevo, propón el diseño y espera confirmación.
+- Prioriza lo que se pueda probar en 15 minutos de juego. Si algo es demasiado ambicioso, dilo y propón una versión reducida.
+- Código con tipos estáticos (`var x: int`, `-> void`). Comentarios en español.
+- No edites archivos `.tscn` a mano salvo cambios mínimos; si hacen falta nodos nuevos, créalos desde código o pide a Jenpol que los arme en el editor.
+- Después de cambiar código, ejecuta la prueba rápida (ver abajo) y verifica que dice `SMOKE TEST OK`.
+
+## Arquitectura (no romper)
+- **Autoloads** (`autoload/`):
+  - `EventBus`: solo señales globales.
+  - `RunState`: datos de la partida actual + ganchos de objetos. Reglas de conservación en `end_run()`.
+  - `MetaState`: Almacén, Oro, Mochila, mejoras. Guardado JSON con `version` y `_migrate()`.
+  - `Platform`: única puerta a guardado y logros. **Ningún otro script usa `FileAccess`, `OS` ni APIs de Steam.**
+  - `GameInput`: entrada. Las armas usan `GameInput.get_aim_direction(origin)`; **nunca leas el ratón o el mando directamente.**
+  - `ItemDB`: catálogo de objetos raros.
+- **Reloj de partida**: `RunState.run_time` avanza con `RunState.time_scale`. Enemigos y spawner usan `time_scale`; el jugador no. **No usar `Engine.time_scale`** para mecánicas de juego.
+- **Objetos raros**: `ItemData` (Resource `.tres` con datos) + script que hereda de `ItemEffect` (lógica). Las armas/enemigos preguntan a `RunState`, que recorre los efectos. Para un gancho nuevo: añádelo a `ItemEffect` con comportamiento neutro y un método en `RunState` que lo recorra. **Nunca** `if item_id == "ancla"` dentro de armas o enemigos.
+- **Mejoras de nivel**: `UpgradeData` (`.tres` en `upgrades/data/`, con `StatModifier`) + catálogo `UpgradeDB`. Las armas y el jugador guardan valores base en `@export` y leen el valor final con `RunState.stat(id, base)`; **ninguna mejora modifica un arma a mano**. Las armas nuevas se añaden al jugador vía `weapon_script`. Las mejoras son de partida (nunca tocan `MetaState`).
+- **Clases nuevas (`class_name`)**: tras crearlas, ejecutar `--headless --import` (o abrir el editor) para registrarlas antes de la prueba rápida.
+- **Guardado**: JSON, IDs (no rutas `res://`), escritura atómica (`.tmp` → `.bak` → final), solo en puntos seguros (fin de partida, campamento). Nunca `ResourceSaver` ni `store_var` de objetos para guardar progreso.
+- Renderer: GL Compatibility (necesario para web y móvil).
+
+## Capas de física
+1 world · 2 player · 3 enemies · 4 player_projectiles · 5 pickups
+
+## Diseño acordado del MVP
+- Partida de 15 min en una arena cerrada de 3×3 pantallas (1920×1080) con pilares.
+- Élites en los minutos 5 y 10 → cofre con objeto raro + portal de extracción de 30 s.
+- Jefe en el minuto 14.
+- Armas automáticas + un arma activa apuntada con el ratón (munición limitada).
+- Al morir: se pierden los objetos encontrados y el 50 % del Oro; la Mochila nunca se pierde.
+- Duplicados → Oro. Mochila de 2 ranuras (máx. 3 con mejora).
+- Máx. 5 mejoras permanentes: Ranura de mochila, Bolsillo secreto, Ojo del Cartógrafo, Portal estable, Segunda arma inicial.
+- Primeros 6 objetos: Ancla del Torreón (hecho), Arcabuz del Verdugo, Espejo Agrietado, Corazón de Gólem, Reloj del Ermitaño, Linterna de Almas.
+- Una sola moneda (Oro). Nada online.
+
+## Comandos
+- Godot 4.8 instalado en `C:\Godot\`. Para comandos usa la versión de consola:
+  `C:\Godot\Godot_v4.8-stable_win64_console.exe`
+  (necesita `Godot_v4.8-stable_win64.exe` en la misma carpeta; la de consola solo lo lanza).
+- Ejecutar el juego: F5 en el editor.
+- Prueba rápida sin ventana (PowerShell, desde la carpeta del proyecto):
+  `& C:\Godot\Godot_v4.8-stable_win64_console.exe --headless --fixed-fps 60 res://tests/smoke_test.tscn`
+
+## Estado
+- [x] Paso 1: jugador, arma automática, arma activa con ratón, enemigos, spawner por reloj de partida, arena, HUD, guardado, `ItemEffect` + Ancla.
+- [x] Pixel art de jugador (Farolero), enemigo (Mordisco) y orbe; se generan con `tools/generate_sprites.gd`.
+- [x] Paso 2: panel de subida de nivel (elegir 1 de 3): 10 mejoras + Pan Duro (consuelo), cola de subidas, ratón / teclas 1-2-3 / mando, gancho `on_level_up(options)`, arma nueva Farol Ardiente (aura). El Ancla se combina con Dagas Gemelas (8 × abanico).
+  - Pendiente para más adelante: Polillas de Llama (proyectil orbital); curar vía gancho cuando llegue el Corazón de Gólem.
+- [ ] Paso 3: Élites, cofres y portal de extracción.
+- [ ] Paso 4: resto de los 6 objetos iniciales.
+- [ ] Paso 5: jefe y campamento (Almacén, Mochila, tienda de mejoras).

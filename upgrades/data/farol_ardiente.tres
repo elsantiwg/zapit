@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="UpgradeData" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://upgrades/upgrade_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://upgrades/stat_modifier.gd" id="2_mod"]
+[ext_resource type="Script" path="res://weapons/lantern_aura.gd" id="3_weapon"]
+
+[sub_resource type="Resource" id="Resource_m1"]
+script = ExtResource("2_mod")
+stat = &"lantern_radius"
+add = 4
+
+[sub_resource type="Resource" id="Resource_m2"]
+script = ExtResource("2_mod")
+stat = &"lantern_damage"
+add = 1
+
+[resource]
+script = ExtResource("1_data")
+id = &"farol_ardiente"
+display_name = "Farol Ardiente"
+description = "Tu farol arde y quema a los enemigos cercanos. Cada nivel: más radio y más daño."
+category = 3
+max_level = 5
+weight = 1.5
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m1"), SubResource("Resource_m2")])
+weapon_script = ExtResource("3_weapon")

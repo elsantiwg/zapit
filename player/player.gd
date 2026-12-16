@@ -1,0 +1,99 @@
+class_name Player
+extends CharacterBody2D
+## Jugador: se mueve y recibe daño. Las armas son nodos hijos independientes.
+## speed y max_hp son valores base: el valor final con mejoras sale de RunState.stat().
+
+@export var speed := 110.0
+@export var max_hp := 100
+@export var radius := 6.0
+@export var invulnerability_time := 0.5
+
+var hp: int
+var move_input := Vector2.ZERO
+var dead := false
+
+var _invulnerable_left := 0.0
+var _sprite: AnimatedSprite2D
+
+
+func _ready() -> void:
+	hp = max_hp
+	add_to_group("player")
+	# El Farolero: cuadros 0-1 quieto, 2-5 caminando (ver tools/generate_sprites.gd).
+	_sprite = SpriteStrip.make_sprite("res://art/player.png", Vector2i(16, 16), {
+		"idle": [[0, 1], 3.0],
+		"walk": [[2, 3, 4, 5], 10.0],
+	})
+	# Subido 3 px para que los pies queden sobre la parte baja del círculo de choque.
+	_sprite.offset = Vector2(0, -3)
+	add_child(_sprite)
+	EventBus.upgrade_chosen.connect(_on_upgrade_chosen)
+
+
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	move_input = GameInput.get_move_vector()
+	velocity = move_input * RunState.stat(&"player_speed", speed)
+	move_and_slide()
+
+	if _invulnerable_left > 0.0:
+		_invulnerable_left -= delta
+
+
+func take_damage(amount: int) -> void:
+	if dead or _invulnerable_left > 0.0:
+		return
+	hp = maxi(hp - amount, 0)
+	_invulnerable_left = invulnerability_time
+	EventBus.player_damaged.emit(amount)
+	if hp == 0:
+		_die()
+
+
+func get_max_hp() -> int:
+	return roundi(RunState.stat(&"player_max_hp", max_hp))
+
+
+func heal(amount: int) -> void:
+	if dead:
+		return
+	hp = mini(hp + amount, get_max_hp())
+
+
+func _on_upgrade_chosen(upgrade: UpgradeData, _new_level: int) -> void:
+	if upgrade.heal > 0:
+		heal(upgrade.heal)
+	# Armas nuevas (p. ej. Farol Ardiente): se añaden la primera vez que se eligen.
+	if upgrade.weapon_script and not _has_weapon(upgrade.weapon_script):
+		var weapon: Node = upgrade.weapon_script.new()
+		add_child(weapon)
+		move_child(weapon, 0)  # primero en el árbol = se dibuja debajo del sprite
+
+
+func _has_weapon(script: GDScript) -> bool:
+	return get_children().any(func(c: Node) -> bool: return c.get_script() == script)
+
+
+func _die() -> void:
+	dead = true
+	EventBus.player_died.emit()
+
+
+func _draw() -> void:
+	# Indicador de hacia dónde apunta el arma activa (por fuera del sprite).
+	var aim := GameInput.get_aim_direction(self)
+	draw_line(aim * (radius + 5), aim * (radius + 9), Color("f5e6c8"), 2.0)
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+	_update_sprite()
+
+
+func _update_sprite() -> void:
+	_sprite.play("walk" if move_input != Vector2.ZERO and not dead else "idle")
+	if move_input.x != 0.0:
+		_sprite.flip_h = move_input.x < 0.0
+	# Parpadea mientras es invulnerable.
+	_sprite.visible = not (_invulnerable_left > 0.0 and int(_invulnerable_left * 20) % 2 == 0)

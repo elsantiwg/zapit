@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://items/effects/anchor_effect.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"ancla"
+display_name = "Ancla del Torreón"
+rarity = 0
+description = "Solo atacas cuando estás quieto. Mientras estás quieto, tus ataques salen en 8 direcciones."
+effect_script = ExtResource("2_effect")

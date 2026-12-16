@@ -1,0 +1,5 @@
+# Carpeta interna de Godot (se regenera sola)
+.godot/
+*.tmp
+# Builds exportados
+/build/

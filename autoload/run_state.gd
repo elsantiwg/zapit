@@ -1,0 +1,221 @@
+extends Node
+## Estado de la partida actual y punto de entrada de los ganchos de objetos.
+##
+## Reloj de partida: `run_time` avanza con `delta * time_scale`.
+## Los enemigos y el spawner usan time_scale; el jugador NO. Así objetos como
+## el Reloj del Ermitaño pueden congelar el mundo sin congelar al jugador.
+## (No uses Engine.time_scale para eso: afecta a todo, jugador incluido.)
+
+const RUN_DURATION := 15.0 * 60.0
+const DEATH_GOLD_KEPT := 0.5
+
+var running := false
+var run_time := 0.0
+var time_scale := 1.0
+
+var kills := 0
+var xp := 0
+var level := 1
+var gold_unsecured := 0
+
+## Objetos activos en esta partida (los de la Mochila + los encontrados).
+var effects: Array[ItemEffect] = []
+## IDs encontrados en esta partida y aún sin asegurar.
+var found_items: Array[StringName] = []
+
+## Nodo donde se añaden proyectiles, enemigos y recogibles. Lo asigna Run.
+var world: Node2D
+
+## Mejoras de nivel elegidas en esta partida: { id: nivel }. Se pierden al terminar.
+var upgrade_levels: Dictionary = {}
+## Subidas de nivel que todavía no se resolvieron en el panel.
+var pending_level_ups := 0
+
+## Suma y producto acumulados por valor (ver stat()).
+var _stat_add: Dictionary = {}
+var _stat_mult: Dictionary = {}
+
+
+func start_run(loadout: Array) -> void:
+	running = true
+	run_time = 0.0
+	time_scale = 1.0
+	kills = 0
+	xp = 0
+	level = 1
+	gold_unsecured = 0
+	effects.clear()
+	found_items.clear()
+	upgrade_levels.clear()
+	pending_level_ups = 0
+	_stat_add.clear()
+	_stat_mult.clear()
+	for id: String in loadout:
+		add_item(StringName(id))
+
+
+## Cierra la partida aplicando las reglas de conservación acordadas:
+## - "extracted" / "victory": se aseguran los objetos encontrados y todo el Oro.
+## - "died" / "abandoned": se pierden los objetos encontrados y se conserva el 50 % del Oro.
+##   ("abandoned" = reiniciar, volver al menú o cerrar la ventana a mitad de partida.)
+## Los objetos de la Mochila nunca se pierden (siguen en el Almacén).
+func end_run(result: String) -> void:
+	if not running:
+		return
+	running = false
+	for effect in effects:
+		effect.on_run_end(result)
+
+	match result:
+		"extracted", "victory":
+			MetaState.store_items(found_items)
+			MetaState.add_gold(gold_unsecured)
+		"died", "abandoned":
+			MetaState.add_gold(int(gold_unsecured * DEATH_GOLD_KEPT))
+
+	var stats: Dictionary = MetaState.data.stats
+	stats.runs = int(stats.runs) + 1
+	stats.best_time = maxf(float(stats.best_time), run_time)
+	MetaState.save_game()
+	EventBus.run_ended.emit(result)
+
+
+func _process(delta: float) -> void:
+	if not running:
+		return
+	for effect in effects:
+		effect.process(delta)
+	run_time += delta * time_scale
+
+
+# --- Objetos -----------------------------------------------------------------
+
+func add_item(id: StringName, found_in_run := false) -> void:
+	var item := ItemDB.get_item(id)
+	if item == null:
+		push_warning("Objeto desconocido: %s" % id)
+		return
+	if has_item(id):
+		return
+	var effect := item.create_effect()
+	effects.append(effect)
+	if found_in_run:
+		found_items.append(id)
+	effect.on_run_start()
+	EventBus.item_added.emit(item)
+
+
+func remove_item(id: StringName) -> void:
+	for effect in effects:
+		if effect.data.id == id:
+			effect.on_run_end("removed")
+			effects.erase(effect)
+			found_items.erase(id)
+			EventBus.item_removed.emit(effect.data)
+			return
+
+
+func has_item(id: StringName) -> bool:
+	return effects.any(func(e: ItemEffect) -> bool: return e.data.id == id)
+
+
+# --- Ganchos: las armas y enemigos preguntan aquí ---------------------------
+
+func can_auto_attack(player: Player) -> bool:
+	for effect in effects:
+		if not effect.can_auto_attack(player):
+			return false
+	return true
+
+
+func modify_targeting(player: Player, direction: Vector2) -> Vector2:
+	for effect in effects:
+		direction = effect.modify_targeting(player, direction)
+	return direction
+
+
+func modify_auto_attack_directions(player: Player, directions: Array[Vector2]) -> Array[Vector2]:
+	for effect in effects:
+		directions = effect.modify_auto_attack_directions(player, directions)
+	return directions
+
+
+## Las opciones del panel de nivel pasan por todos los objetos (p. ej. Moneda de Dos Caras).
+func modify_level_up_options(options: Array[UpgradeData]) -> Array[UpgradeData]:
+	for effect in effects:
+		options = effect.on_level_up(options)
+	return options
+
+
+## Devuelve true si algún objeto decide que el proyectil sobrevive al chocar.
+func on_projectile_hit_wall(projectile: Projectile) -> bool:
+	var survives := false
+	for effect in effects:
+		survives = effect.on_projectile_hit_wall(projectile) or survives
+	return survives
+
+
+# --- Progreso de la partida --------------------------------------------------
+
+func register_kill(enemy: Node2D) -> void:
+	kills += 1
+	for effect in effects:
+		effect.on_enemy_killed(enemy)
+	EventBus.enemy_killed.emit(enemy)
+
+
+func add_xp(amount: int) -> void:
+	xp += amount
+	EventBus.xp_collected.emit(amount)
+	while xp >= xp_to_next_level():
+		xp -= xp_to_next_level()
+		level += 1
+		pending_level_ups += 1
+		EventBus.level_up.emit(level)
+
+
+func xp_to_next_level() -> int:
+	return 5 + (level - 1) * 4
+
+
+func add_gold(amount: int) -> void:
+	gold_unsecured += amount
+
+
+# --- Mejoras de nivel --------------------------------------------------------
+
+## Valor final de un número de la partida: (base + sumas) × productos de las mejoras.
+## Las armas y el jugador guardan su valor base (editable en el Inspector) y
+## siempre leen el final aquí; ninguna mejora modifica un arma a mano.
+## Valores usados: auto_cooldown, auto_projectiles, auto_pierce, active_max_ammo,
+## active_recharge_time, active_damage, player_speed, player_max_hp,
+## xp_magnet_radius, lantern_radius, lantern_damage.
+func stat(id: StringName, base: float) -> float:
+	return (base + float(_stat_add.get(id, 0.0))) * float(_stat_mult.get(id, 1.0))
+
+
+func upgrade_level(id: StringName) -> int:
+	return int(upgrade_levels.get(id, 0))
+
+
+## Mejoras que todavía se pueden ofrecer (no están al máximo).
+func available_upgrades() -> Array[UpgradeData]:
+	return UpgradeDB.available(upgrade_levels)
+
+
+## Sortea las opciones del panel y deja que los objetos raros las cambien.
+func roll_level_up_options() -> Array[UpgradeData]:
+	return modify_level_up_options(UpgradeDB.roll(upgrade_levels, 3))
+
+
+## Aplica la mejora elegida y resuelve una subida de nivel pendiente.
+func apply_upgrade(upgrade: UpgradeData) -> void:
+	var new_level := 0
+	if not upgrade.is_fallback():
+		new_level = upgrade_level(upgrade.id) + 1
+		upgrade_levels[upgrade.id] = new_level
+		for mod in upgrade.modifiers:
+			_stat_add[mod.stat] = float(_stat_add.get(mod.stat, 0.0)) + mod.add
+			_stat_mult[mod.stat] = float(_stat_mult.get(mod.stat, 1.0)) * mod.mult
+	pending_level_ups = maxi(pending_level_ups - 1, 0)
+	EventBus.upgrade_chosen.emit(upgrade, new_level)
