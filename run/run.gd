@@ -33,6 +33,8 @@ func _ready() -> void:
 	EventBus.player_extracted.connect(_on_player_extracted)
 
 	RunState.start_run(MetaState.get_loadout())
+	# Con la Mochila ya cargada: un objeto (p. ej. el Arcabuz) puede cambiar el arma activa.
+	_player.refresh_active_weapon()
 
 
 func _process(_delta: float) -> void:

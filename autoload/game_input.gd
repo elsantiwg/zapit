@@ -38,5 +38,15 @@ func get_aim_direction(origin: Node2D) -> Vector2:
 	return _last_aim
 
 
+## Punto del mundo al que apunta el jugador, a `max_range` como mucho de `origin`
+## (para armas que se lanzan a un sitio, como el Frasco de Aceite).
+## Ratón: el cursor, recortado al alcance. Mando: en la dirección del stick, al alcance máximo.
+func get_aim_point(origin: Node2D, max_range: float) -> Vector2:
+	if last_device == Device.GAMEPAD:
+		return origin.global_position + get_aim_direction(origin) * max_range
+	var to_mouse := origin.get_global_mouse_position() - origin.global_position
+	return origin.global_position + to_mouse.limit_length(max_range)
+
+
 func is_fire_pressed() -> bool:
 	return Input.is_action_pressed("fire_active")

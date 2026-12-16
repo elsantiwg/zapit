@@ -8,7 +8,6 @@ const RISK_COLOR := Color("ff9a4a")
 const SLOW_CLOCK_COLOR := Color("7fc8ff")
 
 var _player: Player
-var _active: ActiveWeapon
 
 var _time_label: Label
 var _portal_label: Label
@@ -35,7 +34,6 @@ func _ready() -> void:
 
 func bind_player(player: Player) -> void:
 	_player = player
-	_active = player.get_node("ActiveWeapon")
 
 
 func _process(_delta: float) -> void:
@@ -49,8 +47,10 @@ func _process(_delta: float) -> void:
 	_kills_label.text = "Bajas: %d" % RunState.kills
 	if _player:
 		_set_fill(_hp_fill, float(_player.hp) / _player.get_max_hp())
-	if _active:
-		_ammo_label.text = "Munición: " + "■".repeat(_active.ammo) + "□".repeat(maxi(_active.get_max_ammo() - _active.ammo, 0))
+	if _player:
+		# Se pregunta cada cuadro: el arma puede cambiar (p. ej. el Arcabuz).
+		var active := _player.get_active_weapon()
+		_ammo_label.text = "Munición: " + "■".repeat(active.ammo) + "□".repeat(maxi(active.get_max_ammo() - active.ammo, 0))
 	_update_items()
 	_update_portal()
 

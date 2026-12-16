@@ -15,12 +15,12 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - **Autoloads** (`autoload/`):
   - `EventBus`: solo señales globales.
   - `RunState`: datos de la partida actual + ganchos de objetos. Reglas de conservación en `end_run()`.
-  - `MetaState`: Almacén, Oro, Mochila, mejoras. Guardado JSON con `version` y `_migrate()`.
+  - `MetaState`: Almacén, Oro, Mochila, mejoras permanentes, arma activa elegida. Guardado JSON con `version` (hoy 2) y `_migrate()`. **Es el único sitio que lee `data.upgrades`**: los sistemas preguntan con `get_loadout_slots()`, `get_death_keep_count()`, `get_level_up_rerolls()`, `get_portal_duration()`, `get_active_weapon_id()`. Catálogo de las 5 mejoras (nombre, precio) en `camp/permanent_upgrades.gd`.
   - `Platform`: única puerta a guardado, logros, pantalla completa y salir del juego. **Ningún otro script usa `FileAccess`, `OS` ni APIs de Steam.**
   - `Settings`: opciones del jugador (pantalla completa), guardadas con `Platform` bajo la clave `"settings"` (nunca en `"meta"`).
   - `GameInput`: entrada. Las armas usan `GameInput.get_aim_direction(origin)`; **nunca leas el ratón o el mando directamente.**
   - `ItemDB`: catálogo de objetos raros.
-  - `Game`: flujo del juego. **Todos los cambios de escena pasan por `Game`** (`go_to_menu()`, `start_run()`, `restart_run()`, `quit_game()`); nadie más llama a `change_scene_to_file` ni `reload_current_scene`. Cuando exista el Campamento, solo cambia `start_run()`.
+  - `Game`: flujo del juego. **Todos los cambios de escena pasan por `Game`** (`go_to_menu()`, `go_to_camp()`, `start_run()`, `restart_run()`, `quit_game()`); nadie más llama a `change_scene_to_file` ni `reload_current_scene`. Flujo: Menú → Campamento → partida → resumen → Campamento (Reintentar con R salta el Campamento).
 - **Pausa**: `Game` es el único que cambia `get_tree().paused`. Cada sistema pide pausa con un motivo (`Game.request_pause(&"level_up" | &"pause_menu" | &"run_end")`) y solo quita el suyo. El menú de pausa (acción `pause`: Esc / Start) solo se abre si no hay otro motivo activo. Al cambiar de escena se borran todos los motivos.
 - **Abandonar** (reiniciar, volver al menú o cerrar la ventana a mitad de partida) = `RunState.end_run("abandoned")`, con las reglas de muerte.
 - **Reloj de partida**: `RunState.run_time` avanza con `RunState.time_scale`. Enemigos y spawner usan `time_scale`; el jugador no. **No usar `Engine.time_scale`** para mecánicas de juego.
@@ -34,6 +34,7 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - **Objetos que cambian un arma**: gancho `modify_base_stat(id, base)` (cambia el valor base antes de las mejoras), nunca tocando el arma. `can_heal` para bloquear curación.
 - **Qué reloj usa cada cosa**: lo del mundo (enemigos, aparición, élites, portal, Gólem, victoria) usa el reloj de partida; lo del jugador (armas, recargas, aliados, interfaz) usa tiempo real. `RunState` recalcula `time_scale` cada cuadro desde 1 con el gancho `modify_time_scale`; nadie más lo asigna.
 - **Aliados** (`SkeletonAlly`, grupo `allies`) no son `Enemy`: los enemigos los ignoran y al desaparecer no pasan por `register_kill`.
+- **Armas activas**: `ActiveWeapon` es la base (munición, recarga); cada arma (`BallistaWeapon`, `FlaskWeapon`) solo define `_fire()`. Catálogo `ActiveWeaponDB`. El jugador crea la suya por código (nodo `ActiveWeapon`) con `RunState.active_weapon_id()`: la elegida en el Campamento, salvo que un objeto la cambie (gancho `modify_active_weapon`, p. ej. el Arcabuz). Pide el arma con `player.get_active_weapon()`. Para apuntar a un punto: `GameInput.get_aim_point()`.
 - Renderer: GL Compatibility (necesario para web y móvil).
 
 ## Capas de física
@@ -67,4 +68,5 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - [x] Paso 2.5: menú principal (Jugar, Opciones con pantalla completa, Salir), menú de pausa con confirmación al abandonar, pantalla de fin con Reintentar / Menú / R. Ratón, teclado y mando. Autoloads `Game` y `Settings`.
 - [x] Paso 3: élites (Carnero: embiste con aviso) en 5:00 y 10:00 con flecha al borde de la pantalla → Oro + cofre (60/30/10, sin repetir activos; si no queda nada, Oro; `Dejarlo (+15 Oro)`) + portal de extracción de 30 s (reloj de partida). Monedas de Oro, HUD `A salvo` / `En riesgo`, resumen al terminar. Objetos: Corazón de Gólem y Arcabuz del Verdugo. Depuración: F2 élite al lado, F3 +1 minuto (solo en debug).
 - [x] Paso 4: Espejo Agrietado (rebotes: 3 automáticas / 1 arma activa, normal por rayo), Linterna de Almas (esqueletos aliados 5 s, máx. 10, en cadena), Reloj del Ermitaño (quieto = mundo al 30 % con depósito de 4 s que se recarga moviéndose; capa azul desaturada). Depuración: F4 Espejo, F5 Reloj, F6 Linterna.
-- [ ] Paso 5: jefe y campamento (Almacén, Mochila, tienda de mejoras).
+- [x] Paso 5a: Campamento (`camp/`): Almacén, Mochila (2-3 ranuras), Oro, tienda con las 5 mejoras permanentes (Ojo 250, Portal 250, Bolsillo 300, Segunda arma 350, Ranura 450; una partida buena da ~130 de Oro), elección de arma activa (Ballesta o Frasco de Aceite) y Entrar a la mazmorra. Guardado v2. F6 en el Campamento: +500 Oro y todos los objetos.
+- [ ] Paso 5b: jefe del minuto 14.

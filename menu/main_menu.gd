@@ -70,7 +70,7 @@ func _build() -> void:
 	_main.get_child(0).custom_minimum_size = Vector2(0, 96)  # deja sitio al Farolero
 	_main.add_child(UiKit.title("Mazmorra Survivors", 24))
 	_main.add_child(UiKit.label(_stats_text(), 9, UiKit.MUTED))
-	play_button = UiKit.button("Jugar", Game.start_run)
+	play_button = UiKit.button("Jugar", Game.go_to_camp)
 	_main.add_child(play_button)
 	options_button = UiKit.button("Opciones", _show_options)
 	_main.add_child(options_button)

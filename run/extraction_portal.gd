@@ -1,10 +1,9 @@
 class_name ExtractionPortal
 extends Node2D
 ## Portal de extracción: aparece al morir un élite, lejos del jugador, y dura
-## DURATION segundos de reloj de partida. Si el jugador entra, la partida termina
+## duration segundos de reloj de partida (30, o 60 con la mejora Portal estable). Si el jugador entra, la partida termina
 ## con "extracted" (Run escucha EventBus.player_extracted).
 
-const DURATION := 30.0
 const ENTER_RADIUS := 14.0
 const MIN_DISTANCE := 300.0
 const MAX_DISTANCE := 450.0
@@ -12,6 +11,8 @@ const COLOR := Color("6fd3e8")
 
 ## Color de la flecha del borde de pantalla (OffscreenIndicators).
 var indicator_color := COLOR
+## Segundos que dura (lo dice MetaState: mejora Portal estable).
+var duration := MetaState.get_portal_duration()
 
 var _opened_at := 0.0
 var _player: Player
@@ -33,7 +34,7 @@ func _ready() -> void:
 
 
 func time_left() -> float:
-	return maxf(DURATION - (RunState.run_time - _opened_at), 0.0)
+	return maxf(duration - (RunState.run_time - _opened_at), 0.0)
 
 
 func _process(_delta: float) -> void:

@@ -68,6 +68,12 @@ func modify_time_scale(scale: float) -> float:
 	return scale
 
 
+## Cambia qué arma activa lleva el jugador (id de ActiveWeaponDB).
+## El jugador vuelve a preguntar cada vez que se añade o quita un objeto.
+func modify_active_weapon(weapon_id: StringName) -> StringName:
+	return weapon_id
+
+
 ## Texto corto que el HUD muestra mientras el objeto está activo (p. ej. un contador).
 ## Vacío = no muestra nada.
 func hud_status() -> String:

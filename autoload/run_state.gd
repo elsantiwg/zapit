@@ -36,6 +36,8 @@ var last_summary: Dictionary = {}
 var upgrade_levels: Dictionary = {}
 ## Subidas de nivel que todavía no se resolvieron en el panel.
 var pending_level_ups := 0
+## Cambios de opciones que quedan en el panel de nivel (mejora Ojo del Cartógrafo).
+var rerolls_left := 0
 
 ## Suma y producto acumulados por valor (ver stat()).
 var _stat_add: Dictionary = {}
@@ -54,6 +56,7 @@ func start_run(loadout: Array) -> void:
 	found_items.clear()
 	upgrade_levels.clear()
 	pending_level_ups = 0
+	rerolls_left = MetaState.get_level_up_rerolls()
 	_stat_add.clear()
 	_stat_mult.clear()
 	for id: String in loadout:
@@ -63,6 +66,7 @@ func start_run(loadout: Array) -> void:
 ## Cierra la partida aplicando las reglas de conservación acordadas:
 ## - "extracted" / "victory": se aseguran los objetos encontrados y todo el Oro.
 ## - "died" / "abandoned": se pierden los objetos encontrados y se conserva el 50 % del Oro.
+##   Con el Bolsillo secreto se salva el objeto encontrado de mayor rareza.
 ##   ("abandoned" = reiniciar, volver al menú o cerrar la ventana a mitad de partida.)
 ## Los objetos de la Mochila nunca se pierden (siguen en el Almacén).
 func end_run(result: String) -> void:
@@ -76,7 +80,7 @@ func end_run(result: String) -> void:
 	var summary := {
 		"result": result,
 		"secured": [], "duplicates": [], "duplicate_gold": 0,
-		"lost": [], "gold_gained": 0, "gold_lost": 0,
+		"lost": [], "rescued": [], "gold_gained": 0, "gold_lost": 0,
 		"loadout": MetaState.get_loadout().duplicate(),
 	}
 	match result:
@@ -92,8 +96,15 @@ func end_run(result: String) -> void:
 			MetaState.add_gold(kept)
 			summary.gold_gained = kept
 			summary.gold_lost = gold_unsecured - kept
+			var rescued := _pick_pocket_items(MetaState.get_death_keep_count())
+			if not rescued.is_empty():
+				var stored := MetaState.store_items(rescued)
+				summary.rescued = rescued.map(func(id: StringName) -> String: return String(id))
+				summary.duplicates = stored.duplicates
+				summary.duplicate_gold = stored.gold
 			for id in found_items:
-				summary.lost.append(String(id))
+				if id not in rescued:
+					summary.lost.append(String(id))
 	last_summary = summary
 
 	var stats: Dictionary = MetaState.data.stats
@@ -101,6 +112,17 @@ func end_run(result: String) -> void:
 	stats.best_time = maxf(float(stats.best_time), run_time)
 	MetaState.save_game()
 	EventBus.run_ended.emit(result)
+
+
+## Bolsillo secreto: los count objetos encontrados de mayor rareza (si empatan, el primero encontrado).
+func _pick_pocket_items(count: int) -> Array[StringName]:
+	var sorted: Array[StringName] = found_items.duplicate()
+	# sort_custom no es estable: se desempata por el orden en que se encontraron.
+	sorted.sort_custom(func(a: StringName, b: StringName) -> bool:
+		var ra := ItemDB.get_item(a).rarity
+		var rb := ItemDB.get_item(b).rarity
+		return ra > rb or (ra == rb and found_items.find(a) < found_items.find(b)))
+	return sorted.slice(0, count)
 
 
 func _process(delta: float) -> void:
@@ -153,6 +175,22 @@ func can_auto_attack(p_player: Player) -> bool:
 		if not effect.can_auto_attack(p_player):
 			return false
 	return true
+
+
+## Gasta un cambio de opciones (Ojo del Cartógrafo). Devuelve false si no quedan.
+func use_reroll() -> bool:
+	if rerolls_left <= 0:
+		return false
+	rerolls_left -= 1
+	return true
+
+
+## Arma activa que debe llevar el jugador: la elegida en el Campamento, salvo que un objeto la cambie.
+func active_weapon_id() -> StringName:
+	var id := MetaState.get_active_weapon_id()
+	for effect in effects:
+		id = effect.modify_active_weapon(id)
+	return id
 
 
 func can_heal(p_player: Player) -> bool:

@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Entrada: clic, teclas 1-2-3 (acciones choose_1..3) o mando (cruceta/stick + A,
 ## con las acciones de interfaz ui_left / ui_right / ui_accept que trae Godot).
 ## Solo muestra y elige: sortear y aplicar lo hace RunState.
+## Con la mejora Ojo del Cartógrafo aparece "Cambiar opciones" (tecla 4, botón Y o clic).
 
 ## Al abrirse ignora la entrada un momento para no elegir sin querer
 ## (p. ej. si el jugador estaba pulsando algo justo al subir de nivel).
@@ -22,6 +23,8 @@ var _open_requested := false
 var _root: Control
 var _cards_box: HBoxContainer
 var _cards: Array[Button] = []
+## Público para la prueba rápida.
+var reroll_button: Button
 
 
 func _ready() -> void:
@@ -32,6 +35,8 @@ func _ready() -> void:
 	_root.hide()
 	EventBus.level_up.connect(_on_level_up)
 	Game.modal_closed.connect(_try_open)
+	# Si la partida termina, el panel no se queda detrás del resumen.
+	EventBus.run_ended.connect(func(_result: String) -> void: _close())
 
 
 ## No se abre en el acto: lo anota y lo intenta en su _process. Este panel está
@@ -54,6 +59,7 @@ func _open_next() -> void:
 		return
 	options = RunState.roll_level_up_options()
 	_fill_cards()
+	_update_reroll_button()
 	is_open = true
 	times_opened += 1
 	_root.show()
@@ -79,6 +85,22 @@ func choose(index: int) -> void:
 	_open_next()
 
 
+## Ojo del Cartógrafo: vuelve a sortear las opciones (una vez por partida).
+func reroll() -> void:
+	if not is_open or _input_delay_left > 0.0 or not RunState.use_reroll():
+		return
+	options = RunState.roll_level_up_options()
+	_fill_cards()
+	_update_reroll_button()
+	if not _cards.is_empty():
+		_cards[0].grab_focus()
+
+
+func _update_reroll_button() -> void:
+	reroll_button.visible = RunState.rerolls_left > 0
+	reroll_button.text = "[4] Cambiar opciones (%d)" % RunState.rerolls_left
+
+
 func _process(delta: float) -> void:
 	if _open_requested:
 		_open_requested = false
@@ -94,6 +116,10 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_open:
+		return
+	if event.is_action_pressed("reroll"):
+		get_viewport().set_input_as_handled()
+		reroll()
 		return
 	for i in 3:
 		if event.is_action_pressed("choose_%d" % (i + 1)):
@@ -141,6 +167,11 @@ func _build() -> void:
 	hint.add_theme_color_override("font_color", Color("8a7f99"))
 	_root.add_child(hint)
 
+	reroll_button = UiKit.button("", reroll)
+	reroll_button.custom_minimum_size = Vector2(200, 22)
+	reroll_button.position = Vector2(220, 276)
+	_root.add_child(reroll_button)
+
 
 func _fill_cards() -> void:
 	for card in _cards:
@@ -151,6 +182,11 @@ func _fill_cards() -> void:
 		var card := _make_card(options[i], i)
 		_cards_box.add_child(card)
 		_cards.append(card)
+	# Mando / teclado: abajo desde las cartas va a "Cambiar opciones".
+	for card in _cards:
+		card.focus_neighbor_bottom = card.get_path_to(reroll_button)
+	if not _cards.is_empty():
+		reroll_button.focus_neighbor_top = reroll_button.get_path_to(_cards[0])
 
 
 func _make_card(upgrade: UpgradeData, index: int) -> Button:
@@ -206,6 +242,6 @@ func _card_style(border: Color, width := 1) -> StyleBoxFlat:
 
 
 func _set_cards_enabled(enabled: bool) -> void:
-	for card in _cards:
+	for card: Button in _cards + [reroll_button]:
 		card.disabled = not enabled
 		card.modulate.a = 1.0 if enabled else 0.6

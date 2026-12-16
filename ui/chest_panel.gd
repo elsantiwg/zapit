@@ -33,6 +33,10 @@ func _ready() -> void:
 	add_to_group("chest_panel")
 	_build()
 	_root.hide()
+	# Si la partida termina (p. ej. abandonar), el panel no se queda detrás del resumen.
+	EventBus.run_ended.connect(func(_result: String) -> void:
+		if is_open:
+			_close())
 
 
 func open_item(item: ItemData) -> void:

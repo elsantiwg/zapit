@@ -2,8 +2,8 @@ extends Node
 ## Flujo del juego: única puerta para cambiar de escena y única dueña de la pausa.
 ##
 ## Escenas: ningún botón ni script llama a change_scene_to_file; todos llaman
-## a go_to_menu() / start_run() / restart_run(). Cuando exista el Campamento,
-## solo cambia start_run().
+## a go_to_menu() / go_to_camp() / start_run() / restart_run().
+## Flujo: Menú -> Campamento -> partida -> resumen -> Campamento.
 ##
 ## Pausa: cada sistema pide la pausa con un motivo (request_pause) y solo quita
 ## el suyo (release_pause). El árbol está pausado mientras quede algún motivo:
@@ -19,6 +19,7 @@ signal modal_closed
 
 const MENU_SCENE := "res://menu/main_menu.tscn"
 const RUN_SCENE := "res://run/run.tscn"
+const CAMP_SCENE := "res://camp/camp.tscn"
 const MODAL_REASONS: Array[StringName] = [&"level_up", &"chest"]
 
 var _pause_reasons: Dictionary = {}
@@ -42,7 +43,13 @@ func go_to_menu() -> void:
 	_change_scene(MENU_SCENE)
 
 
-## Empieza una partida. Hoy va directo a la mazmorra; más adelante, al Campamento.
+## Campamento: Almacén, Mochila y tienda. Si había una partida en curso, cuenta como abandonarla.
+func go_to_camp() -> void:
+	abandon_run()
+	_change_scene(CAMP_SCENE)
+
+
+## Entra a la mazmorra (desde el Campamento o con Reintentar) con la Mochila actual.
 func start_run() -> void:
 	abandon_run()
 	_change_scene(RUN_SCENE)

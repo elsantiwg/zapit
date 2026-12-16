@@ -1,7 +1,7 @@
 class_name EndScreen
 extends CanvasLayer
 ## Pantalla de fin de partida: resumen (objetos asegurados / perdidos, Oro) y
-## botones Reintentar / Menú (o tecla R).
+## botones Al campamento (con el foco) / Reintentar (o tecla R) / Menú.
 ## La partida ya terminó (RunState.end_run ya se llamó), así que salir de aquí no
 ## cuenta como abandonar.
 
@@ -10,7 +10,8 @@ const LOST_COLOR := Color("e0574a")
 
 var is_shown := false
 
-# Público para que la prueba rápida compruebe el foco.
+# Públicos para que la prueba rápida compruebe el foco.
+var camp_button: Button
 var retry_button: Button
 
 var _root: Control
@@ -34,13 +35,16 @@ func show_summary(title: String, summary: Dictionary) -> void:
 	var secured: Array = summary.get("secured", [])
 	var duplicates: Array = summary.get("duplicates", [])
 	var lost: Array = summary.get("lost", [])
+	var rescued: Array = summary.get("rescued", [])
 	if not secured.is_empty():
 		_add_line("Asegurados: " + _names(secured), SECURED_COLOR)
 	if not duplicates.is_empty():
 		_add_line("Repetidos → Oro: %s (+%d)" % [_names(duplicates), int(summary.duplicate_gold)], UiKit.ACCENT)
+	if not rescued.is_empty():
+		_add_line("Salvado por el Bolsillo: " + _names(rescued), SECURED_COLOR)
 	if not lost.is_empty():
 		_add_line("Perdidos: " + _names(lost), LOST_COLOR)
-	if secured.is_empty() and duplicates.is_empty() and lost.is_empty():
+	if secured.is_empty() and duplicates.is_empty() and lost.is_empty() and rescued.is_empty():
 		_add_line("No encontraste objetos.", UiKit.MUTED)
 	var gold_text := "Oro: +%d" % int(summary.get("gold_gained", 0))
 	if int(summary.get("gold_lost", 0)) > 0:
@@ -52,7 +56,7 @@ func show_summary(title: String, summary: Dictionary) -> void:
 	_add_line("Oro en el almacén: %d" % MetaState.get_gold(), UiKit.MUTED)
 	is_shown = true
 	_root.show()
-	retry_button.grab_focus()
+	camp_button.grab_focus()
 
 
 func _names(ids: Array) -> String:
@@ -86,6 +90,8 @@ func _build() -> void:
 	_lines.add_theme_constant_override("separation", 2)
 	column.add_child(_lines)
 	column.add_child(Control.new())  # espacio
+	camp_button = UiKit.button("Al campamento", Game.go_to_camp)
+	column.add_child(camp_button)
 	retry_button = UiKit.button("Reintentar  (R)", Game.restart_run)
 	column.add_child(retry_button)
 	column.add_child(UiKit.button("Menú", Game.go_to_menu))

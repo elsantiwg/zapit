@@ -3,20 +3,26 @@ extends Node
 ##   godot --headless --fixed-fps 60 res://tests/smoke_test.tscn
 ##
 ## Recorrido (todo con eventos de entrada reales: ui_down, ui_accept, pause, R…):
+## 0. Sin escena: sorteos de nivel y de cofre, migración del guardado v1 -> v2.
 ## 1. Menú principal: foco inicial, Opciones > pantalla completa (se guarda en "settings").
-## 2. Jugar. Partida 1 (~40 s): dispara, menú de pausa, subida de nivel de golpe
+##    Jugar -> Campamento vacío -> Entrar a la mazmorra.
+## 2. Partida 1 (~40 s): dispara, menú de pausa, subida de nivel de golpe
 ##    (3 paneles; Esc no debe abrir la pausa encima), Ancla, Farol, muerte.
-## 3. Pantalla final: foco en Reintentar, Esc no abre la pausa, R reintenta.
+## 3. Pantalla final: foco en Al campamento, Esc no abre la pausa, R reintenta.
 ## 4. Partida 2: élite del minuto 5 (embestida, flecha), cofre + subida de nivel a la vez,
 ##    Oro, portal que caduca, élite del minuto 10, "Dejarlo", extracción y resumen.
-## 5. Partida 3: recibe Oro y un objeto; pausa > Volver al menú > Sí -> reglas de abandono.
+## 5. Campamento: comprar mejoras (Oro, no repetir, sin Oro no), Mochila (2 y 3 ranuras),
+##    Frasco de Aceite; todo sobrevive a releer el guardado. Entrar a la mazmorra.
+## 6. Partida 3: Mochila [Ancla] activa; Gólem, Arcabuz (sustituye el arma), Portal estable,
+##    Frasco, Cambiar opciones, Espejo, Linterna, Reloj; morir con el Bolsillo secreto.
+## 7. Partida 4: pausa > Abandonar > Sí -> reglas de abandono -> Campamento; F6.
 ##
 ## Usa un perfil de guardado aparte (Platform.use_test_profile): no toca el guardado real.
 
 ## Cuadros que espera con el panel abierto antes de elegir (más que INPUT_DELAY).
 const PANEL_WAIT_FRAMES := 30
 ## Límite total de cuadros: si algo se atasca, falla en vez de colgarse.
-const MAX_TOTAL_FRAMES := 15000
+const MAX_TOTAL_FRAMES := 22000
 
 var _phase := "setup"
 var _frame := 0
@@ -36,6 +42,8 @@ var _choices := 0
 var _time_at_open := 0.0
 var _release_action := ""
 var _levels_before_burst := 0
+## true mientras una prueba maneja el panel de nivel a mano (p. ej. Cambiar opciones).
+var _manual_panel := false
 
 
 func _ready() -> void:
@@ -45,6 +53,7 @@ func _ready() -> void:
 	Settings.load_settings()
 	_check_roll()
 	_check_chest_roll()
+	_check_save_migration()
 	_start.call_deferred()
 
 
@@ -101,7 +110,15 @@ func _test_main_menu() -> void:
 		_fail("opciones: Esc no volvió al menú")
 	_expect_focus(menu.options_button, "menú: al volver, el foco no está en Opciones")
 	await _tap("ui_up")
-	await _tap("ui_accept")  # Jugar
+	await _tap("ui_accept")  # Jugar -> Campamento
+	var camp: Camp = await _wait_for_scene(Game.CAMP_SCENE)
+	if camp == null:
+		return
+	await _frames(3)
+	_expect_focus(camp.enter_button, "campamento: el foco no está en Entrar a la mazmorra")
+	if not camp.storage_buttons.is_empty() or camp.slot_buttons.size() != 2:
+		_fail("campamento: al empezar debería tener el Almacén vacío y 2 ranuras")
+	await _tap("ui_accept")  # Entrar a la mazmorra
 	await _wait_for_scene(Game.RUN_SCENE)
 	if get_tree().paused:
 		_fail("la partida empezó en pausa")
@@ -192,7 +209,7 @@ func _test_end_and_abandon() -> void:
 		_fail("fin: no se mostró la pantalla de fin de partida")
 		_finish()
 		return
-	_expect_focus(end.retry_button, "fin: el foco no está en Reintentar")
+	_expect_focus(end.camp_button, "fin: el foco no está en Al campamento")
 	await _tap("pause")
 	if pause.is_open:
 		_fail("fin: Esc abrió el menú de pausa sobre la pantalla final")
@@ -208,38 +225,49 @@ func _test_end_and_abandon() -> void:
 	await _frames(10)
 	await _test_elite_flow()
 
-	# Pantalla de fin de la extracción: Reintentar con Enter -> partida 3.
+	# Pantalla de fin de la extracción: Enter (Al campamento) -> Campamento.
 	end = get_tree().get_first_node_in_group("end_screen")
 	if end == null or not end.is_shown:
 		_fail("extracción: no se mostró la pantalla de fin")
 		_finish()
 		return
-	_expect_focus(end.retry_button, "extracción: el foco no está en Reintentar")
+	_expect_focus(end.camp_button, "extracción: el foco no está en Al campamento")
 	old_scene_id = get_tree().current_scene.get_instance_id()
 	await _tap("ui_accept")
+	if await _wait_for_scene(Game.CAMP_SCENE, old_scene_id) == null:
+		_finish()
+		return
+	await _test_camp()
+
+	# Partida 3: Mochila [Ancla] + Frasco. Objetos nuevos y morir con el Bolsillo secreto.
+	await _frames(10)
+	if not RunState.has_item(&"ancla") or &"ancla" in RunState.found_items:
+		_fail("mochila: el Ancla no está activa o figura como encontrada")
+	await _test_new_items()
+	await _test_pocket_death()
+
+	# R -> partida 4: Oro encontrado y abandonar desde la pausa -> Campamento.
+	end = get_tree().get_first_node_in_group("end_screen")
+	old_scene_id = get_tree().current_scene.get_instance_id()
+	await _tap("restart")
 	await _wait_for_scene(Game.RUN_SCENE, old_scene_id)
 	await _frames(10)
-
-	# Partida 3: objetos nuevos; luego Oro e item encontrados y abandonar desde la pausa.
-	await _test_new_items()
 	var gold_before := MetaState.get_gold()
 	var storage_before := MetaState.get_storage().duplicate()
 	RunState.add_gold(100)
-	if not RunState.has_item(&"ancla"):
-		RunState.add_item(&"ancla", true)
 	pause = get_tree().get_first_node_in_group("pause_menu")
 	await _tap("pause")
 	await _tap("ui_down")
 	await _tap("ui_down")
-	await _tap("ui_accept")  # Volver al menú
+	await _tap("ui_accept")  # Abandonar (al campamento)
 	if not pause.is_confirming:
-		_fail("abandonar: Volver al menú no pidió confirmación")
+		_fail("abandonar: no pidió confirmación")
 	_expect_focus(pause.confirm_no_button, "abandonar: la confirmación no empieza en No")
 	var unsecured := RunState.gold_unsecured  # en pausa: ya no cambia
 	await _tap("ui_down")
 	await _tap("ui_accept")  # Sí, abandonar
-	await _wait_for_scene(Game.MENU_SCENE)
-	await _frames(2)
+	var camp: Camp = await _wait_for_scene(Game.CAMP_SCENE)
+	await _frames(3)
 
 	var gold_after := MetaState.get_gold()
 	var saved: Dictionary = Platform.load_data("meta")
@@ -248,12 +276,169 @@ func _test_end_and_abandon() -> void:
 	if gold_after != gold_before + int(unsecured * 0.5):
 		_fail("abandonar: se esperaba +%d de Oro y hubo %+d" % [int(unsecured * 0.5), gold_after - gold_before])
 	if MetaState.get_storage() != storage_before:
-		_fail("abandonar: un objeto encontrado llegó al Almacén")
-	if int(saved.stats.runs) != 3:
-		_fail("abandonar: el guardado no registró la partida abandonada")
+		_fail("abandonar: el Almacén cambió sin objetos encontrados")
+	if int(saved.stats.runs) != 4:
+		_fail("abandonar: el guardado no registró las 4 partidas (%d)" % int(saved.stats.runs))
 	if RunState.running or get_tree().paused:
-		_fail("abandonar: el menú quedó en pausa o con la partida en curso")
+		_fail("abandonar: el Campamento quedó en pausa o con la partida en curso")
+
+	# F6 en el Campamento: +500 de Oro y todos los objetos (y se guarda).
+	if camp:
+		var gold_f6 := MetaState.get_gold()
+		await _tap("debug_camp_fill")
+		MetaState.load_game()
+		if MetaState.get_gold() != gold_f6 + Camp.DEBUG_GOLD or MetaState.get_storage().size() != ItemDB.all_items().size():
+			_fail("campamento: F6 no dio Oro y todos los objetos (Oro %d -> %d, %d objetos, debug %s, mensaje '%s')" % [
+				gold_f6, MetaState.get_gold(), MetaState.get_storage().size(), Platform.is_debug_build(), camp.message])
 	_finish()
+
+
+# --- Campamento ---------------------------------------------------------------------
+
+## Comprar, equipar, elegir arma; todo se guarda y sobrevive a releer el disco.
+func _test_camp() -> void:
+	await _frames(3)
+	if MetaState.get_storage().is_empty():
+		_fail("campamento: la extracción no dejó nada en el Almacén")
+	MetaState.add_gold(2000)
+	MetaState.store_items([&"ancla", &"corazon_golem", &"arcabuz_verdugo"])
+	MetaState.save_game()
+	var camp := await _reenter_camp()
+
+	# Comprar el Ojo del Cartógrafo con el teclado: descuenta 250 y se guarda.
+	var gold := MetaState.get_gold()
+	camp.shop_buttons[&"ojo_cartografo"].grab_focus()
+	await _tap("ui_accept")
+	if MetaState.get_gold() != gold - 250 or not MetaState.has_upgrade(&"ojo_cartografo"):
+		_fail("tienda: comprar el Ojo no descontó 250 de Oro")
+	await _frames(1)
+	camp.shop_buttons[&"ojo_cartografo"].grab_focus()
+	await _tap("ui_accept")
+	if MetaState.get_gold() != gold - 250:
+		_fail("tienda: se pudo comprar dos veces la misma mejora")
+	# Sin Oro suficiente no se compra.
+	var real_gold := MetaState.get_gold()
+	MetaState.data.gold = 10
+	camp.buy(&"portal_estable")
+	if MetaState.has_upgrade(&"portal_estable") or MetaState.get_gold() != 10:
+		_fail("tienda: se compró sin Oro suficiente")
+	# Cerrar y abrir el juego = volver a leer el guardado del disco.
+	MetaState.load_game()
+	if not MetaState.has_upgrade(&"ojo_cartografo") or MetaState.get_gold() != real_gold:
+		_fail("tienda: la compra no sobrevivió a releer el guardado")
+
+	# Mochila con el teclado: equipar, desequipar y volver a equipar.
+	await _frames(1)
+	camp.storage_buttons[&"ancla"].grab_focus()
+	await _tap("ui_accept")
+	if MetaState.get_loadout() != ["ancla"]:
+		_fail("mochila: pulsar el Ancla no la equipó (%s)" % [MetaState.get_loadout()])
+	await _frames(1)
+	camp.storage_buttons[&"ancla"].grab_focus()
+	await _tap("ui_accept")
+	if not MetaState.get_loadout().is_empty():
+		_fail("mochila: pulsar otra vez no la sacó")
+	camp.toggle_item(&"ancla")
+	if MetaState.equip(&"ancla"):
+		_fail("mochila: el mismo objeto se equipó dos veces")
+	camp.toggle_item(&"corazon_golem")
+	camp.toggle_item(&"arcabuz_verdugo")
+	if MetaState.get_loadout().size() != 2 or not "llena" in camp.message:
+		_fail("mochila: con 2 ranuras entró un tercer objeto")
+	# Ranura de mochila: ahora caben 3.
+	camp.buy(&"ranura_mochila")
+	camp.toggle_item(&"arcabuz_verdugo")
+	if MetaState.get_loadout().size() != 3 or camp.slot_buttons.size() != 3:
+		_fail("mochila: con la Ranura no caben 3 objetos")
+	camp.clear_slot(2)
+	camp.clear_slot(1)
+	if MetaState.get_loadout() != ["ancla"]:
+		_fail("mochila: vaciar ranuras no funcionó (%s)" % [MetaState.get_loadout()])
+
+	# El resto de mejoras y el Frasco de Aceite.
+	for id: StringName in [&"bolsillo_secreto", &"portal_estable", &"segunda_arma"]:
+		camp.buy(id)
+		if not MetaState.has_upgrade(id):
+			_fail("tienda: no se pudo comprar %s" % id)
+	await _frames(1)
+	if not camp.weapon_button.visible:
+		_fail("campamento: no aparece la elección de arma con la Segunda arma")
+	camp.weapon_button.grab_focus()
+	await _tap("ui_accept")
+	if MetaState.get_active_weapon_id() != ActiveWeaponDB.SECOND:
+		_fail("campamento: no se pudo elegir el Frasco de Aceite")
+	MetaState.load_game()
+	print("Campamento: Oro %d · Mochila %s · arma %s · mejoras %s" % [
+		MetaState.get_gold(), MetaState.get_loadout(), MetaState.get_active_weapon_id(), MetaState.data.upgrades.keys()])
+	if MetaState.get_loadout() != ["ancla"] or MetaState.get_active_weapon_id() != ActiveWeaponDB.SECOND \
+			or MetaState.data.upgrades.size() != 5:
+		_fail("campamento: la Mochila, el arma o las mejoras no se guardaron")
+
+	# Entrar a la mazmorra.
+	await _frames(1)
+	camp.enter_button.grab_focus()
+	var old_id := camp.get_instance_id()
+	await _tap("ui_accept")
+	await _wait_for_scene(Game.RUN_SCENE, old_id)
+
+
+func _reenter_camp() -> Camp:
+	var old_id := get_tree().current_scene.get_instance_id()
+	Game.go_to_camp()
+	var camp: Camp = await _wait_for_scene(Game.CAMP_SCENE, old_id)
+	await _frames(3)
+	return camp
+
+
+## Morir con el Bolsillo secreto: se salva el objeto encontrado de mayor rareza;
+## la Mochila sigue intacta.
+func _test_pocket_death() -> void:
+	var player: Player = get_tree().get_first_node_in_group("player")
+	var stored_before := MetaState.get_storage().duplicate()
+	RunState.add_item(&"espejo_agrietado", true)  # poco común
+	RunState.add_item(&"linterna_almas", true)    # raro
+	player.hp = 1
+	await _wait_until(func() -> bool:
+		player.take_damage(9999)
+		return player.dead, 60)
+	if not await _wait_until(func() -> bool: return not RunState.running, 30):
+		_fail("bolsillo: la partida no terminó al morir")
+		return
+	await _frames(3)
+	var s := RunState.last_summary
+	print("Bolsillo: salvado %s · perdido %s" % [s.rescued, s.lost])
+	if s.rescued != ["linterna_almas"]:
+		_fail("bolsillo: no salvó la Linterna (la de mayor rareza): %s" % [s.rescued])
+	if "espejo_agrietado" not in s.lost or "linterna_almas" in s.lost:
+		_fail("bolsillo: lo perdido no cuadra: %s" % [s.lost])
+	if "linterna_almas" not in MetaState.get_storage():
+		_fail("bolsillo: la Linterna no llegó al Almacén")
+	if "espejo_agrietado" in MetaState.get_storage() and "espejo_agrietado" not in stored_before:
+		_fail("bolsillo: el Espejo (perdido) llegó al Almacén")
+	if "ancla" not in MetaState.get_storage() or MetaState.get_loadout() != ["ancla"]:
+		_fail("mochila: se perdió al morir")
+	var end: EndScreen = get_tree().get_first_node_in_group("end_screen")
+	if end == null or not end.is_shown:
+		_fail("bolsillo: no se mostró la pantalla de fin")
+
+
+## Prueba la migración del guardado v1 -> v2 y deja el perfil de prueba vacío.
+func _check_save_migration() -> void:
+	Platform.save_data("meta", {
+		"version": 1, "gold": 77, "storage": ["ancla", "corazon_golem", "espejo_agrietado"],
+		"loadout": ["ancla", "ancla", "fantasma", "corazon_golem", "espejo_agrietado"],
+		"upgrades": {}, "stats": {"runs": 5, "best_time": 30.0},
+	})
+	MetaState.load_game()
+	var d := MetaState.data
+	if int(d.version) != MetaState.SAVE_VERSION or MetaState.get_gold() != 77 or int(d.stats.runs) != 5:
+		_fail("migración: no conservó versión, Oro o estadísticas")
+	if MetaState.get_active_weapon_id() != ActiveWeaponDB.DEFAULT:
+		_fail("migración: el arma activa no es la Ballesta")
+	if MetaState.get_loadout() != ["ancla", "corazon_golem"]:
+		_fail("migración: la Mochila no se arregló (%s)" % [MetaState.get_loadout()])
+	Platform.use_test_profile()
+	MetaState.load_game()
 
 
 # --- Partida 2: élites, cofres, portal y extracción --------------------------------
@@ -323,7 +508,7 @@ func _test_elite_flow() -> void:
 
 	# El portal se cierra a los 30 s.
 	var portal_id := portal.get_instance_id()
-	RunState.run_time += ExtractionPortal.DURATION + 1.0
+	RunState.run_time += portal.duration + 1.0
 	if not await _wait_until(func() -> bool: return not is_instance_id_valid(portal_id), 30):
 		_fail("portal: no se cerró a los 30 s")
 
@@ -382,7 +567,7 @@ func _test_elite_flow() -> void:
 ## Corazón de Gólem y Arcabuz del Verdugo.
 func _test_new_items() -> void:
 	var player: Player = get_tree().get_first_node_in_group("player")
-	var weapon: ActiveWeapon = player.get_node("ActiveWeapon")
+	var weapon: ActiveWeapon = player.get_active_weapon()
 
 	# Corazón de Gólem: no cura, pero a los 60 s recupera toda la vida.
 	RunState.add_item(&"corazon_golem")
@@ -399,16 +584,19 @@ func _test_new_items() -> void:
 	if player.hp != 50:
 		_fail("gólem: al quitarlo no se puede volver a curar")
 
-	# Arcabuz del Verdugo: 3 balas, mucho daño, atraviesa todo; +1 bala al matar un élite.
-	var normal_max := weapon.get_max_ammo()
+	# Arcabuz del Verdugo: sustituye el arma elegida (aquí el Frasco) por la Ballesta
+	# con 3 balas enormes que atraviesan todo; +1 bala al matar un élite.
+	var chosen := weapon.weapon_id
 	RunState.add_item(&"arcabuz_verdugo")
 	await _frames(2)
-	print("Arcabuz: munición %d/%d · daño %d · perforación %d" % [weapon.ammo, weapon.get_max_ammo(),
-		roundi(RunState.stat(&"active_damage", weapon.damage)), roundi(RunState.stat(&"active_pierce", weapon.pierce))])
-	if weapon.get_max_ammo() >= normal_max or weapon.ammo > weapon.get_max_ammo():
-		_fail("arcabuz: no cambió la munición a 3 balas")
-	if RunState.stat(&"active_damage", weapon.damage) < 80.0 or RunState.stat(&"active_pierce", weapon.pierce) < 99.0:
-		_fail("arcabuz: no subió el daño o la perforación")
+	weapon = player.get_active_weapon()
+	print("Arcabuz: arma %s · munición %d/%d · daño %d · perforación %d" % [weapon.weapon_id, weapon.ammo,
+		weapon.get_max_ammo(), weapon.get_damage(), roundi(RunState.stat(&"active_pierce", float(weapon.get("pierce"))))])
+	if not weapon is BallistaWeapon:
+		_fail("arcabuz: no sustituyó el arma activa")
+	elif weapon.get_max_ammo() != 3 or weapon.get_damage() < 80 \
+			or RunState.stat(&"active_pierce", float(weapon.get("pierce"))) < 99.0:
+		_fail("arcabuz: no cambió a 3 balas con mucho daño y perforación")
 	weapon.ammo = 0
 	var spawner: EliteSpawner = get_tree().current_scene.find_children("*", "EliteSpawner", true, false).front()
 	var elite := spawner.spawn_near_player()
@@ -417,11 +605,20 @@ func _test_new_items() -> void:
 	await _frames(3)
 	if weapon.ammo != 1:
 		_fail("arcabuz: matar un élite no dio 1 bala (%d)" % weapon.ammo)
+	# Portal estable: el portal de ese élite dura 60 s.
+	var portal: ExtractionPortal = await _wait_for_node("portal", 30)
+	if portal == null or portal.duration != MetaState.STABLE_PORTAL_DURATION or portal.time_left() < 55.0:
+		_fail("portal estable: el portal no dura 60 s")
+	elif portal:
+		print("Portal estable: %.1f s" % portal.time_left())
+		portal.queue_free()
 	RunState.remove_item(&"arcabuz_verdugo")
 	await _frames(2)
-	if weapon.get_max_ammo() != normal_max:
-		_fail("arcabuz: al quitarlo el arma no volvió a la normal")
+	if player.get_active_weapon().weapon_id != chosen:
+		_fail("arcabuz: al quitarlo no volvió el arma elegida (%s)" % player.get_active_weapon().weapon_id)
 
+	await _test_flask(player)
+	await _test_reroll()
 	await _test_mirror()
 	await _test_lantern(player)
 	await _test_clock()
@@ -458,6 +655,51 @@ func _test_clock() -> void:
 	await _frames(2)
 	if RunState.time_scale != 1.0:
 		_fail("reloj: al quitarlo time_scale no volvió a 1")
+
+
+## Frasco de Aceite (elegido en el Campamento): dispara un charco y el charco quema.
+func _test_flask(player: Player) -> void:
+	var flask := player.get_active_weapon()
+	if not flask is FlaskWeapon:
+		_fail("frasco: el arma elegida en el Campamento no llegó a la partida (%s)" % flask.weapon_id)
+		return
+	var ammo_before := flask.ammo
+	Input.action_press("fire_active")
+	await _frames(2)
+	Input.action_release("fire_active")
+	if await _wait_for_node("fire_pools", 5) == null or flask.ammo >= ammo_before:
+		_fail("frasco: disparar no lanzó un frasco")
+	# Un charco encima de un enemigo le quita vida.
+	var target := _spawn_test_enemy(player.global_position + Vector2(0, -70), 100000)
+	await _frames(2)
+	FirePool.spawn(target.global_position, target.global_position, flask.get_damage(), flask.pool_radius)
+	if not await _wait_until(func() -> bool: return target.hp < target.max_hp, 60):
+		_fail("frasco: el charco no quemó al enemigo")
+	target.queue_free()
+
+
+## Ojo del Cartógrafo: el panel ofrece cambiar las opciones una vez.
+func _test_reroll() -> void:
+	var panel: LevelUpPanel = get_tree().get_first_node_in_group("level_up_panel")
+	_manual_panel = true
+	RunState.add_xp(RunState.xp_to_next_level() - RunState.xp)
+	if not await _wait_until(func() -> bool: return panel.is_open, 30):
+		_fail("ojo: no se abrió el panel de nivel")
+		_manual_panel = false
+		return
+	if not panel.reroll_button.visible or RunState.rerolls_left != 1:
+		_fail("ojo: el panel no ofrece Cambiar opciones")
+	await _frames(25)  # más que INPUT_DELAY
+	var opened := panel.times_opened
+	await _tap("reroll")
+	if RunState.rerolls_left != 0 or panel.reroll_button.visible:
+		_fail("ojo: la tecla 4 no gastó el cambio de opciones")
+	if not panel.is_open or panel.options.is_empty() or panel.times_opened != opened:
+		_fail("ojo: el panel no siguió abierto con opciones nuevas")
+	await _tap("choose_1")
+	_manual_panel = false
+	await _wait_until(func() -> bool:
+		return not panel.is_open and RunState.pending_level_ups == 0, 600)
 
 
 ## Espejo Agrietado: un proyectil lanzado contra la cara izquierda de un pilar.
@@ -611,6 +853,8 @@ func _handle_level_up_panel() -> bool:
 	var panel: LevelUpPanel = get_tree().get_first_node_in_group("level_up_panel")
 	if panel == null or not panel.is_open:
 		return false
+	if _manual_panel:
+		return true
 	if panel != _panel_ref or panel.times_opened != _panel_seen:
 		# Panel nuevo.
 		_panel_ref = panel

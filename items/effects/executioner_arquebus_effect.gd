@@ -14,6 +14,12 @@ const BASE_STATS := {
 }
 
 
+## Sustituye cualquier arma activa (también el Frasco) por la Ballesta, que con
+## estos valores base se convierte en el arcabuz.
+func modify_active_weapon(_weapon_id: StringName) -> StringName:
+	return ActiveWeaponDB.DEFAULT
+
+
 func modify_base_stat(id: StringName, base: float) -> float:
 	return BASE_STATS.get(id, base)
 

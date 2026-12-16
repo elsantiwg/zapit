@@ -1,9 +1,9 @@
 class_name PauseMenu
 extends CanvasLayer
-## Menú de pausa (acción "pause": Esc / Start). Continuar, Reiniciar, Volver al menú.
+## Menú de pausa (acción "pause": Esc / Start). Continuar, Reiniciar, Abandonar (al campamento).
 ## Solo se abre durante la partida y si nada más tiene el juego pausado
 ## (panel de subida de nivel, pantalla de fin de partida).
-## Reiniciar y Volver al menú cuentan como abandonar: piden confirmación antes.
+## Reiniciar y Abandonar cuentan como abandonar: piden confirmación antes.
 
 var is_open := false
 var is_confirming := false
@@ -82,7 +82,7 @@ func _build() -> void:
 	continue_button = UiKit.button("Continuar", close)
 	_main.add_child(continue_button)
 	_main.add_child(UiKit.button("Reiniciar", _ask_confirm.bind(Game.restart_run)))
-	_main.add_child(UiKit.button("Volver al menú", _ask_confirm.bind(Game.go_to_menu)))
+	_main.add_child(UiKit.button("Abandonar (al campamento)", _ask_confirm.bind(Game.go_to_camp)))
 
 	_confirm = UiKit.centered_column(_root)
 	_confirm.add_child(UiKit.title("¿Abandonar la partida?"))

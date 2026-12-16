@@ -28,6 +28,31 @@ func _ready() -> void:
 	_sprite.offset = Vector2(0, -3)
 	add_child(_sprite)
 	EventBus.upgrade_chosen.connect(_on_upgrade_chosen)
+	# Arma activa elegida en el Campamento (el nodo del .tscn se sustituye).
+	_equip_active_weapon(MetaState.get_active_weapon_id())
+	# Un objeto puede cambiarla durante la partida (p. ej. el Arcabuz del Verdugo).
+	EventBus.item_added.connect(func(_item: ItemData) -> void: refresh_active_weapon())
+	EventBus.item_removed.connect(func(_item: ItemData) -> void: refresh_active_weapon())
+
+
+func get_active_weapon() -> ActiveWeapon:
+	return get_node("ActiveWeapon")
+
+
+## Pone el arma activa que toca ahora (la elegida, o la que imponga un objeto).
+## Run la llama al empezar la partida; después, cada vez que se añade o quita un objeto.
+func refresh_active_weapon() -> void:
+	var id := RunState.active_weapon_id()
+	if get_active_weapon().weapon_id != id:
+		_equip_active_weapon(id)
+
+
+func _equip_active_weapon(id: StringName) -> void:
+	var old := get_node_or_null("ActiveWeapon")
+	if old:
+		remove_child(old)
+		old.queue_free()
+	add_child(ActiveWeaponDB.create(id))
 
 
 func _physics_process(delta: float) -> void:
