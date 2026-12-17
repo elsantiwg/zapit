@@ -19,7 +19,7 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
   - `Platform`: única puerta a guardado, logros, pantalla completa y salir del juego. **Ningún otro script usa `FileAccess`, `OS` ni APIs de Steam.**
   - `Settings`: opciones del jugador (pantalla completa), guardadas con `Platform` bajo la clave `"settings"` (nunca en `"meta"`).
   - `GameInput`: entrada. Las armas usan `GameInput.get_aim_direction(origin)`; **nunca leas el ratón o el mando directamente.**
-  - `ItemDB`: catálogo de objetos raros.
+  - `ItemDB`: catálogo de objetos raros. Los Legendarios solo salen del cofre del jefe (`roll_boss_item`).
   - `Game`: flujo del juego. **Todos los cambios de escena pasan por `Game`** (`go_to_menu()`, `go_to_camp()`, `start_run()`, `restart_run()`, `quit_game()`); nadie más llama a `change_scene_to_file` ni `reload_current_scene`. Flujo: Menú → Campamento → partida → resumen → Campamento (Reintentar con R salta el Campamento).
 - **Pausa**: `Game` es el único que cambia `get_tree().paused`. Cada sistema pide pausa con un motivo (`Game.request_pause(&"level_up" | &"pause_menu" | &"run_end")`) y solo quita el suyo. El menú de pausa (acción `pause`: Esc / Start) solo se abre si no hay otro motivo activo. Al cambiar de escena se borran todos los motivos.
 - **Abandonar** (reiniciar, volver al menú o cerrar la ventana a mitad de partida) = `RunState.end_run("abandoned")`, con las reglas de muerte.
@@ -35,15 +35,17 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - **Qué reloj usa cada cosa**: lo del mundo (enemigos, aparición, élites, portal, Gólem, victoria) usa el reloj de partida; lo del jugador (armas, recargas, aliados, interfaz) usa tiempo real. `RunState` recalcula `time_scale` cada cuadro desde 1 con el gancho `modify_time_scale`; nadie más lo asigna.
 - **Aliados** (`SkeletonAlly`, grupo `allies`) no son `Enemy`: los enemigos los ignoran y al desaparecer no pasan por `register_kill`.
 - **Armas activas**: `ActiveWeapon` es la base (munición, recarga); cada arma (`BallistaWeapon`, `FlaskWeapon`) solo define `_fire()`. Catálogo `ActiveWeaponDB`. El jugador crea la suya por código (nodo `ActiveWeapon`) con `RunState.active_weapon_id()`: la elegida en el Campamento, salvo que un objeto la cambie (gancho `modify_active_weapon`, p. ej. el Arcabuz). Pide el arma con `player.get_active_weapon()`. Para apuntar a un punto: `GameInput.get_aim_point()`.
+- **Atajos de depuración** (acciones `debug_*`, F1-F8): solo funcionan si `Platform.is_debug_build()` es true; en la exportación release no existen. Todo atajo nuevo va detrás de esa comprobación.
+- **Exportación**: `export_presets.cfg` (Windows Desktop) excluye `tests/*`.
 - Renderer: GL Compatibility (necesario para web y móvil).
 
 ## Capas de física
-1 world · 2 player · 3 enemies · 4 player_projectiles · 5 pickups
+1 world · 2 player · 3 enemies · 4 player_projectiles · 5 pickups · 6 enemy_projectiles (proyectiles del jefe: chocan con world y player)
 
 ## Diseño acordado del MVP
 - Partida de 15 min en una arena cerrada de 3×3 pantallas (1920×1080) con pilares.
 - Élites en los minutos 5 y 10 → cofre con objeto raro + portal de extracción de 30 s.
-- Jefe en el minuto 14.
+- Jefe en el minuto 14: matarlo = victoria; llegar al 15:00 con él vivo = huida (`fled`, reglas de extracción).
 - Armas automáticas + un arma activa apuntada con el ratón (munición limitada).
 - Al morir: se pierden los objetos encontrados y el 50 % del Oro; la Mochila nunca se pierde.
 - Duplicados → Oro. Mochila de 2 ranuras (máx. 3 con mejora).
@@ -69,4 +71,4 @@ Objetivo del MVP: un bucle de 15 minutos divertido con objetos raros que **cambi
 - [x] Paso 3: élites (Carnero: embiste con aviso) en 5:00 y 10:00 con flecha al borde de la pantalla → Oro + cofre (60/30/10, sin repetir activos; si no queda nada, Oro; `Dejarlo (+15 Oro)`) + portal de extracción de 30 s (reloj de partida). Monedas de Oro, HUD `A salvo` / `En riesgo`, resumen al terminar. Objetos: Corazón de Gólem y Arcabuz del Verdugo. Depuración: F2 élite al lado, F3 +1 minuto (solo en debug).
 - [x] Paso 4: Espejo Agrietado (rebotes: 3 automáticas / 1 arma activa, normal por rayo), Linterna de Almas (esqueletos aliados 5 s, máx. 10, en cadena), Reloj del Ermitaño (quieto = mundo al 30 % con depósito de 4 s que se recarga moviéndose; capa azul desaturada). Depuración: F4 Espejo, F5 Reloj, F6 Linterna.
 - [x] Paso 5a: Campamento (`camp/`): Almacén, Mochila (2-3 ranuras), Oro, tienda con las 5 mejoras permanentes (Ojo 250, Portal 250, Bolsillo 300, Segunda arma 350, Ranura 450; una partida buena da ~130 de Oro), elección de arma activa (Ballesta o Frasco de Aceite) y Entrar a la mazmorra. Guardado v2. F6 en el Campamento: +500 Oro y todos los objetos.
-- [ ] Paso 5b: jefe del minuto 14.
+- [x] Paso 5b: jefe del minuto 14, el Carcelero Hueco (`enemies/boss_*.gd`, `slam_zone.gd`). Aviso a las 13:55, aparece a las 14:00 fuera de cámara (flecha y barra con nombre). Al aparecer, la horda de fuera de cámara huye; mientras vive sale 1 enemigo/s (máx. 40). Vida = enemigo normal × 28 (~1570). Ataques con aviso: abanico de 7 proyectiles (15 de daño) y golpe en el suelo (4 círculos, 1,2 s, 25 de daño). Fase 2 al 50 %: avisos un 30 % más cortos, abanico doble y golpe + abanico. Los esqueletos le hacen el 25 % (`Enemy.ally_damage_taken`). Al morir: +100 Oro, se vacía la sala y cae su cofre (25 % Legendario, si no Raro); al cerrar el panel, `victory`. 15:00 con el jefe vivo = `fled` (se asegura todo, sin recompensa). Primer Legendario: Dado del Necio (cada 60 s de reloj de partida reparte al azar tus niveles de mejora, Farol incluido; `RunState.set_upgrade_levels`). Depuración: F7 jefe al lado, F8 Dado.

@@ -79,7 +79,7 @@ func _process(delta: float) -> void:
 	if to_target.length() <= HIT_RANGE and _hit_left <= 0.0:
 		_hit_left = HIT_INTERVAL
 		hits_done += 1
-		(_target as Enemy).take_damage(damage)
+		(_target as Enemy).take_ally_damage(damage)
 
 
 func _is_valid_target(node: Node2D) -> bool:

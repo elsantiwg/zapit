@@ -21,5 +21,16 @@ signal elite_killed(elite: Node2D)
 signal player_extracted
 ## Un objeto da balas al arma activa (p. ej. Arcabuz del Verdugo al matar un élite).
 signal active_ammo_granted(amount: int)
+## Mensaje grande y breve en el centro del HUD (avisos del jefe, Dado del Necio…).
+## `seconds` = cuánto se queda a la vista antes de desvanecerse.
+signal hud_message(text: String, seconds: float)
+signal boss_spawned(boss: Node2D)
+## El jefe pasó a otra fase (2 = por debajo del 50 % de vida).
+signal boss_phase_changed(phase: int)
+signal boss_killed(boss: Node2D)
+## Se abrió el cofre del jefe (Run termina la partida con victoria al cerrarse el panel).
+signal boss_chest_opened
+## Las mejoras de nivel se volvieron a repartir (Dado del Necio). { id: nivel } antes y después.
+signal upgrades_rerolled(old_levels: Dictionary, new_levels: Dictionary)
 
 @warning_ignore_restore("unused_signal")

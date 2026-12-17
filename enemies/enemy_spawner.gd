@@ -11,19 +11,27 @@ const ENEMY_SCENE := preload("res://enemies/enemy.tscn")
 @export var ramp_seconds := 600.0
 @export var max_enemies := 250
 @export var arena_rect := Rect2(16, 16, 1888, 1048)
+## Mientras el jefe está vivo: un enemigo cada BOSS_INTERVAL s y como mucho
+## BOSS_MAX_ENEMIES a la vez (la pelea es contra él). Muerto el jefe, no sale ninguno.
+@export var boss_interval := 1.0
+@export var boss_max_enemies := 40
 
 var _accumulator := 0.0
 
 
 func _process(delta: float) -> void:
-	if not RunState.running:
+	if not RunState.running or RunState.boss_defeated:
 		return
 	_accumulator += delta * RunState.time_scale
 	var t := clampf(RunState.run_time / ramp_seconds, 0.0, 1.0)
 	var interval := lerpf(start_interval, end_interval, t)
+	var limit := max_enemies
+	if get_tree().get_node_count_in_group("boss") > 0:
+		interval = boss_interval
+		limit = boss_max_enemies
 	while _accumulator >= interval:
 		_accumulator -= interval
-		_spawn_one()
+		_spawn_one(limit)
 
 
 ## Vida de un enemigo normal en un momento de la partida: se vuelven más
@@ -32,8 +40,8 @@ static func normal_hp_at(run_time: float) -> int:
 	return int(10 * (1.0 + run_time / 180.0))
 
 
-func _spawn_one() -> void:
-	if get_tree().get_node_count_in_group("enemies") >= max_enemies:
+func _spawn_one(limit: int) -> void:
+	if get_tree().get_node_count_in_group("enemies") >= limit:
 		return
 	var player: Player = get_tree().get_first_node_in_group("player")
 	if player == null:

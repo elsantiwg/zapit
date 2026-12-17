@@ -24,6 +24,27 @@ static func all_upgrades() -> Array[UpgradeData]:
 	return _all
 
 
+static func get_upgrade(id: StringName) -> UpgradeData:
+	for u in _all:
+		if u.id == id:
+			return u
+	return null
+
+
+## Reparte `total` niveles al azar entre las mejoras (Dado del Necio): uno a uno,
+## con el mismo sorteo por peso que el panel y sin pasar del nivel máximo de cada una.
+## Devuelve { id: nivel }. Si los niveles no caben (más que la suma de máximos),
+## reparte los que quepan. Función pura: la prueba rápida la revisa.
+static func redistribute(total: int, rng: RandomNumberGenerator = null) -> Dictionary:
+	var levels: Dictionary = {}
+	for i in total:
+		var pick: UpgradeData = roll(levels, 1, rng)[0]
+		if pick.is_fallback():
+			break
+		levels[pick.id] = int(levels.get(pick.id, 0)) + 1
+	return levels
+
+
 ## Mejoras que todavía no llegaron a su nivel máximo.
 ## `levels` = { id: nivel actual } (el de RunState.upgrade_levels).
 static func available(levels: Dictionary) -> Array[UpgradeData]:

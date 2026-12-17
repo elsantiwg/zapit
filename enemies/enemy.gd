@@ -14,6 +14,9 @@ extends CharacterBody2D
 @export_range(0.0, 1.0) var gold_drop_chance := 0.04
 ## Tinte del sprite (blanco = colores originales).
 @export var tint := Color.WHITE
+## Fracción del daño de los aliados (esqueletos de la Linterna) que recibe.
+## Es un rasgo del enemigo: el jefe la baja para que los esqueletos no lo derritan.
+@export_range(0.0, 1.0) var ally_damage_taken := 1.0
 
 var hp: int
 
@@ -81,6 +84,11 @@ func take_damage(amount: int) -> void:
 	_sprite.material = SpriteStrip.flash_material
 	if hp <= 0:
 		_die()
+
+
+## Daño que hace un aliado (esqueleto): se aplica ally_damage_taken.
+func take_ally_damage(amount: int) -> void:
+	take_damage(maxi(1, roundi(amount * ally_damage_taken)))
 
 
 func _die() -> void:

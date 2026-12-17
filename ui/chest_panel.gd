@@ -9,6 +9,8 @@ extends CanvasLayer
 const INPUT_DELAY := 0.35
 ## Oro por dejar el objeto.
 const REJECT_GOLD := 15
+const DEFAULT_TITLE := "¡Un cofre!"
+const BOSS_TITLE := "¡El tesoro del Carcelero!"
 
 var is_open := false
 ## Objeto mostrado ahora (null si el cofre dio Oro).
@@ -19,6 +21,7 @@ var accept_button: Button
 var reject_button: Button
 
 var _root: Control
+var _title: Label
 var _card: PanelContainer
 var _rarity: Label
 var _name: Label
@@ -39,8 +42,9 @@ func _ready() -> void:
 			_close())
 
 
-func open_item(item: ItemData) -> void:
+func open_item(item: ItemData, title := DEFAULT_TITLE) -> void:
 	current_item = item
+	_title.text = title
 	RunState.add_item(item.id, true)
 	_rarity.text = item.rarity_name()
 	_rarity.add_theme_color_override("font_color", item.rarity_color())
@@ -55,8 +59,9 @@ func open_item(item: ItemData) -> void:
 	_show()
 
 
-func open_gold(amount: int) -> void:
+func open_gold(amount: int, title := DEFAULT_TITLE) -> void:
 	current_item = null
+	_title.text = title
 	RunState.add_gold(amount)
 	_rarity.text = "Cofre"
 	_rarity.add_theme_color_override("font_color", UiKit.MUTED)
@@ -121,7 +126,8 @@ func _build() -> void:
 	_root.add_child(UiKit.dim())
 
 	var column := UiKit.centered_column(_root, 8)
-	column.add_child(UiKit.title("¡Un cofre!"))
+	_title = UiKit.title(DEFAULT_TITLE)
+	column.add_child(_title)
 
 	_card = PanelContainer.new()
 	_card.custom_minimum_size = Vector2(240, 110)

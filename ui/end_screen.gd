@@ -36,6 +36,8 @@ func show_summary(title: String, summary: Dictionary) -> void:
 	var duplicates: Array = summary.get("duplicates", [])
 	var lost: Array = summary.get("lost", [])
 	var rescued: Array = summary.get("rescued", [])
+	if summary.get("result") == "fled":
+		_add_line("Huiste a tiempo: el tesoro del jefe se queda en la cripta.", UiKit.MUTED)
 	if not secured.is_empty():
 		_add_line("Asegurados: " + _names(secured), SECURED_COLOR)
 	if not duplicates.is_empty():

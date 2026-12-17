@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item_data.gd" id="1_data"]
+[ext_resource type="Script" path="res://items/effects/fools_die_effect.gd" id="2_effect"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"dado_necio"
+display_name = "Dado del Necio"
+rarity = 3
+description = "Cada 60 s tus mejoras de nivel se vuelven a sortear: conservas los mismos niveles, repartidos al azar."
+effect_script = ExtResource("2_effect")

@@ -38,6 +38,8 @@ var upgrade_levels: Dictionary = {}
 var pending_level_ups := 0
 ## Cambios de opciones que quedan en el panel de nivel (mejora Ojo del Cartógrafo).
 var rerolls_left := 0
+## El jefe del minuto 14 ya murió: no salen más enemigos y el 15:00 ya no es "huida".
+var boss_defeated := false
 
 ## Suma y producto acumulados por valor (ver stat()).
 var _stat_add: Dictionary = {}
@@ -57,6 +59,7 @@ func start_run(loadout: Array) -> void:
 	upgrade_levels.clear()
 	pending_level_ups = 0
 	rerolls_left = MetaState.get_level_up_rerolls()
+	boss_defeated = false
 	_stat_add.clear()
 	_stat_mult.clear()
 	for id: String in loadout:
@@ -64,7 +67,9 @@ func start_run(loadout: Array) -> void:
 
 
 ## Cierra la partida aplicando las reglas de conservación acordadas:
-## - "extracted" / "victory": se aseguran los objetos encontrados y todo el Oro.
+## - "extracted" / "victory" / "fled": se aseguran los objetos encontrados y todo el Oro.
+##   ("victory" = mataste al jefe; "fled" = llegó el 15:00 con el jefe vivo: como una
+##   extracción, pero sin la recompensa del jefe.)
 ## - "died" / "abandoned": se pierden los objetos encontrados y se conserva el 50 % del Oro.
 ##   Con el Bolsillo secreto se salva el objeto encontrado de mayor rareza.
 ##   ("abandoned" = reiniciar, volver al menú o cerrar la ventana a mitad de partida.)
@@ -84,7 +89,7 @@ func end_run(result: String) -> void:
 		"loadout": MetaState.get_loadout().duplicate(),
 	}
 	match result:
-		"extracted", "victory":
+		"extracted", "victory", "fled":
 			var stored := MetaState.store_items(found_items)
 			summary.secured = stored.stored
 			summary.duplicates = stored.duplicates
@@ -284,14 +289,50 @@ func roll_level_up_options() -> Array[UpgradeData]:
 	return modify_level_up_options(UpgradeDB.roll(upgrade_levels, 3))
 
 
+## Suma de los niveles de todas las mejoras de la partida (el Pan Duro no cuenta).
+func total_upgrade_levels() -> int:
+	var total := 0
+	for id: StringName in upgrade_levels:
+		total += int(upgrade_levels[id])
+	return total
+
+
+## Sustituye todos los niveles de mejora de golpe (Dado del Necio) y recalcula los
+## valores desde cero. Avisa con EventBus.upgrades_rerolled (el jugador añade o quita
+## armas como el Farol Ardiente). No cura ni resuelve subidas pendientes.
+func set_upgrade_levels(new_levels: Dictionary) -> void:
+	var old := upgrade_levels.duplicate()
+	upgrade_levels.clear()
+	for id: StringName in new_levels:
+		if int(new_levels[id]) > 0:
+			upgrade_levels[id] = int(new_levels[id])
+	_rebuild_stats()
+	EventBus.upgrades_rerolled.emit(old, upgrade_levels.duplicate())
+
+
+func _rebuild_stats() -> void:
+	_stat_add.clear()
+	_stat_mult.clear()
+	for id: StringName in upgrade_levels:
+		var upgrade := UpgradeDB.get_upgrade(id)
+		if upgrade == null:
+			continue
+		for i in int(upgrade_levels[id]):
+			_apply_modifiers(upgrade)
+
+
+func _apply_modifiers(upgrade: UpgradeData) -> void:
+	for mod in upgrade.modifiers:
+		_stat_add[mod.stat] = float(_stat_add.get(mod.stat, 0.0)) + mod.add
+		_stat_mult[mod.stat] = float(_stat_mult.get(mod.stat, 1.0)) * mod.mult
+
+
 ## Aplica la mejora elegida y resuelve una subida de nivel pendiente.
 func apply_upgrade(upgrade: UpgradeData) -> void:
 	var new_level := 0
 	if not upgrade.is_fallback():
 		new_level = upgrade_level(upgrade.id) + 1
 		upgrade_levels[upgrade.id] = new_level
-		for mod in upgrade.modifiers:
-			_stat_add[mod.stat] = float(_stat_add.get(mod.stat, 0.0)) + mod.add
-			_stat_mult[mod.stat] = float(_stat_mult.get(mod.stat, 1.0)) * mod.mult
+		_apply_modifiers(upgrade)
 	pending_level_ups = maxi(pending_level_ups - 1, 0)
 	EventBus.upgrade_chosen.emit(upgrade, new_level)

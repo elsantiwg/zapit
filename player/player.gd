@@ -28,6 +28,7 @@ func _ready() -> void:
 	_sprite.offset = Vector2(0, -3)
 	add_child(_sprite)
 	EventBus.upgrade_chosen.connect(_on_upgrade_chosen)
+	EventBus.upgrades_rerolled.connect(_on_upgrades_rerolled)
 	# Arma activa elegida en el Campamento (el nodo del .tscn se sustituye).
 	_equip_active_weapon(MetaState.get_active_weapon_id())
 	# Un objeto puede cambiarla durante la partida (p. ej. el Arcabuz del Verdugo).
@@ -99,9 +100,30 @@ func _on_upgrade_chosen(upgrade: UpgradeData, _new_level: int) -> void:
 		heal(upgrade.heal)
 	# Armas nuevas (p. ej. Farol Ardiente): se añaden la primera vez que se eligen.
 	if upgrade.weapon_script and not _has_weapon(upgrade.weapon_script):
-		var weapon: Node = upgrade.weapon_script.new()
-		add_child(weapon)
-		move_child(weapon, 0)  # primero en el árbol = se dibuja debajo del sprite
+		_add_weapon(upgrade.weapon_script)
+
+
+## Las mejoras se volvieron a repartir (Dado del Necio): cada arma nueva está solo si
+## su mejora tiene nivel; la vida se recorta al nuevo máximo (no cura).
+func _on_upgrades_rerolled(_old: Dictionary, new_levels: Dictionary) -> void:
+	for upgrade in UpgradeDB.all_upgrades():
+		if upgrade.weapon_script == null:
+			continue
+		var wanted := int(new_levels.get(upgrade.id, 0)) > 0
+		if wanted and not _has_weapon(upgrade.weapon_script):
+			_add_weapon(upgrade.weapon_script)
+		elif not wanted:
+			for child in get_children():
+				if child.get_script() == upgrade.weapon_script:
+					remove_child(child)
+					child.queue_free()
+	hp = mini(hp, get_max_hp())
+
+
+func _add_weapon(script: GDScript) -> void:
+	var weapon: Node = script.new()
+	add_child(weapon)
+	move_child(weapon, 0)  # primero en el árbol = se dibuja debajo del sprite
 
 
 func _has_weapon(script: GDScript) -> bool:

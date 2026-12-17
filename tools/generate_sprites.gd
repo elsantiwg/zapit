@@ -44,6 +44,12 @@ const PALETTE := {
 	"T": "ece6d2", # hueso
 	"t": "a89f86", # hueso en sombra
 	"F": "3fd0e8", # fuego de alma en los ojos
+	# Carcelero Hueco (jefe)
+	"A": "4a3a5e", # túnica
+	"a": "2e2440", # túnica en sombra
+	"V": "8a6bbf", # pliegues claros
+	"X": "b06bff", # brillo de las almas presas (ojos y jaula)
+	"Z": "f0dcff", # núcleo del brillo
 }
 
 # --- Farolero: 16x16, el cuerpo (filas 0-13) y las piernas (filas 14-15) van por separado.
@@ -219,6 +225,52 @@ const SKELETON_LEGS_B := [
 	"......KTTK......",
 	"......KKKK......",
 ]
+# --- Carcelero Hueco (jefe): 32x32. Se dibuja la mitad izquierda (16 columnas)
+# y _mirror() la refleja. Cuerpo (filas 0-27) y piernas (28-31, completas).
+const BOSS_HALF := [
+	"................",
+	"...........KKKKK",
+	".........KKAAAAA",
+	"........KAAVVVVV",
+	".......KAAVVAAAA",
+	".......KAVAaaaaa",
+	"......KAVAaKKKKK",
+	"......KAVaKXXKKK",
+	"......KAVaKKKKKK",
+	"......KAAVaaKKKK",
+	".....KKAAAVaaaaa",
+	"....KIIKAAAAAAAA",
+	"...KILLIKAAAKKKK",
+	"...KIIIIKAAKiIiI",
+	"..KIiiIKAAAKIXiX",
+	"..KKKKKKAAAKiXZX",
+	"..KAAK.KAAAKIXiX",
+	"..KAAK.KAAAKiIiI",
+	"..KAVK.KAAAAKKKK",
+	"..KAAK.KAAOAAAAA",
+	"..KLLK.KAAOOAAAA",
+	"..KLLK.KAAAAAAAA",
+	"...KK..KaAAAAAAA",
+	".......KaaAAAAAA",
+	".......KaaaAAAAA",
+	"......KaaaaaAAAA",
+	"......KaaaaaaaAA",
+	"......KKKKKKKKKK",
+]
+const BOSS_LEGS_A := [
+	"..........KiiK......KiiK........",
+	"..........KiiK......KiiK........",
+	".........KIIIK......KIIIK.......",
+	".........KKKKK......KKKKK.......",
+]
+const BOSS_LEGS_B := [
+	"...........KiiK....KiiK.........",
+	"..........KiiK......KiiK........",
+	"..........KIIIK....KIIIK........",
+	"..........KKKKK....KKKKK........",
+]
+
+
 func _init() -> void:
 	# Farolero: idle 0-1, caminar 2-5.
 	var player_frames: Array = [
@@ -252,6 +304,13 @@ func _init() -> void:
 	for i in 9:
 		skel_rise.append(skel_a[i])
 	_save_strip([skel_a, skel_b, skel_rise], "res://art/skeleton.png")
+	# Carcelero Hueco: caminar 0-1, agacharse antes de atacar 2.
+	var boss_body := _mirror(BOSS_HALF)
+	var boss_a: Array = boss_body.duplicate()
+	boss_a.append_array(BOSS_LEGS_A)
+	var boss_b: Array = boss_body.duplicate()
+	boss_b.append_array(BOSS_LEGS_B)
+	_save_strip([boss_a, boss_b, _squash(_squash(boss_a, 24), 24)], "res://art/boss.png")
 	print("Sprites generados en res://art/")
 	quit()
 
@@ -265,6 +324,14 @@ func _player_frame(bob: int, legs: Array, flame: String) -> Array:
 	for i in PLAYER_BODY.size() - bob:
 		rows.append((PLAYER_BODY[i] as String).replace("Y", flame))
 	rows.append_array(legs)
+	return rows
+
+
+## Completa cada fila reflejándola: "ab" -> "abba" (sprites simétricos).
+func _mirror(half: Array) -> Array:
+	var rows: Array = []
+	for line: String in half:
+		rows.append(line + line.reverse())
 	return rows
 
 

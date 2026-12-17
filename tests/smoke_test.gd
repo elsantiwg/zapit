@@ -16,13 +16,16 @@ extends Node
 ## 6. Partida 3: Mochila [Ancla] activa; Gólem, Arcabuz (sustituye el arma), Portal estable,
 ##    Frasco, Cambiar opciones, Espejo, Linterna, Reloj; morir con el Bolsillo secreto.
 ## 7. Partida 4: pausa > Abandonar > Sí -> reglas de abandono -> Campamento; F6.
+## 8. Partida 5: Dado del Necio (F8, sorteos, aviso) y el jefe: aviso, aparición a las
+##    14:00, barra, flecha, horda, ataques, Linterna al 25 %, fase 2, cofre y victoria.
+## 9. Partida 6: llegar al 15:00 con el jefe vivo -> "fled" y se conserva lo encontrado.
 ##
 ## Usa un perfil de guardado aparte (Platform.use_test_profile): no toca el guardado real.
 
 ## Cuadros que espera con el panel abierto antes de elegir (más que INPUT_DELAY).
 const PANEL_WAIT_FRAMES := 30
 ## Límite total de cuadros: si algo se atasca, falla en vez de colgarse.
-const MAX_TOTAL_FRAMES := 22000
+const MAX_TOTAL_FRAMES := 30000
 
 var _phase := "setup"
 var _frame := 0
@@ -44,6 +47,8 @@ var _release_action := ""
 var _levels_before_burst := 0
 ## true mientras una prueba maneja el panel de nivel a mano (p. ej. Cambiar opciones).
 var _manual_panel := false
+## Mensajes grandes del HUD (EventBus.hud_message) recibidos.
+var _hud_messages: Array[String] = []
 
 
 func _ready() -> void:
@@ -51,8 +56,11 @@ func _ready() -> void:
 	Platform.use_test_profile()
 	MetaState.load_game()
 	Settings.load_settings()
+	EventBus.hud_message.connect(func(text: String, _seconds: float) -> void: _hud_messages.append(text))
 	_check_roll()
 	_check_chest_roll()
+	_check_boss_roll()
+	_check_redistribute()
 	_check_save_migration()
 	_start.call_deferred()
 
@@ -290,7 +298,234 @@ func _test_end_and_abandon() -> void:
 		if MetaState.get_gold() != gold_f6 + Camp.DEBUG_GOLD or MetaState.get_storage().size() != ItemDB.all_items().size():
 			_fail("campamento: F6 no dio Oro y todos los objetos (Oro %d -> %d, %d objetos, debug %s, mensaje '%s')" % [
 				gold_f6, MetaState.get_gold(), MetaState.get_storage().size(), Platform.is_debug_build(), camp.message])
+	await _test_boss_runs()
 	_finish()
+
+
+# --- 8 y 9. Dado del Necio y jefe -----------------------------------------------------
+
+func _test_boss_runs() -> void:
+	# Partida 5.
+	var old_id := get_tree().current_scene.get_instance_id()
+	Game.start_run()
+	if await _wait_for_scene(Game.RUN_SCENE, old_id) == null:
+		return
+	await _frames(10)
+	await _test_dice()
+	await _test_boss_victory()
+
+	# R -> partida 6: huida a las 15:00.
+	var end: EndScreen = get_tree().get_first_node_in_group("end_screen")
+	if end == null or not end.is_shown:
+		_fail("jefe: no se mostró la pantalla de fin tras la victoria")
+		return
+	old_id = get_tree().current_scene.get_instance_id()
+	await _tap("restart")
+	if await _wait_for_scene(Game.RUN_SCENE, old_id) == null:
+		return
+	await _frames(10)
+	await _test_boss_fled()
+
+
+## Dado del Necio: F8 lo activa; cada sorteo conserva el total de niveles, respeta los
+## máximos, recalcula los valores y pone o quita el Farol Ardiente. Aviso y sorteo a los 60 s.
+func _test_dice() -> void:
+	var player: Player = get_tree().get_first_node_in_group("player")
+	await _tap("debug_toggle_dice")
+	if not RunState.has_item(&"dado_necio"):
+		_fail("dado: F8 no lo activó")
+		return
+	var dice: ItemEffect = RunState.effects.back()
+	for pair: Array in [["cuerda_tensa", 3], ["farol_ardiente", 2], ["botas_de_ratero", 1]]:
+		for i in int(pair[1]):
+			RunState.apply_upgrade(UpgradeDB.get_upgrade(StringName(pair[0])))
+	await _frames(2)
+	var total := RunState.total_upgrade_levels()
+	if total != 6:
+		_fail("dado: la preparación no dio 6 niveles (%d)" % total)
+	var farol_seen := {true: false, false: false}
+	for i in 12:
+		var levels: Dictionary = dice.call("roll_now")
+		await _frames(2)
+		if RunState.total_upgrade_levels() != total:
+			_fail("dado: el sorteo cambió el total de niveles (%d -> %d)" % [total, RunState.total_upgrade_levels()])
+		for id: StringName in levels:
+			if int(levels[id]) > UpgradeDB.get_upgrade(id).max_level:
+				_fail("dado: %s pasó su nivel máximo" % id)
+		var expected := pow(0.88, RunState.upgrade_level(&"cuerda_tensa"))
+		if absf(RunState.stat(&"auto_cooldown", 1.0) - expected) > 0.0001:
+			_fail("dado: los valores no se recalcularon (cadencia %.3f, se esperaba %.3f)" % [
+				RunState.stat(&"auto_cooldown", 1.0), expected])
+		var has_farol := RunState.upgrade_level(&"farol_ardiente") > 0
+		farol_seen[has_farol] = true
+		var auras := player.get_children().filter(func(c: Node) -> bool:
+			return c is LanternAura and not c.is_queued_for_deletion()).size()
+		if auras != (1 if has_farol else 0):
+			_fail("dado: el aura del Farol no sigue a su nivel (%d auras, nivel %d)" % [
+				auras, RunState.upgrade_level(&"farol_ardiente")])
+		if player.hp > player.get_max_hp():
+			_fail("dado: la vida quedó por encima del máximo")
+	print("Dado: tras 12 sorteos, niveles %s · total %d · Farol visto con/sin %s" % [
+		RunState.upgrade_levels, RunState.total_upgrade_levels(), farol_seen])
+	# Aviso en los últimos 3 s y sorteo solo a los 60 s de reloj de partida.
+	var rolls: int = dice.get("rolls_done")
+	_hud_messages.clear()
+	RunState.run_time += 57.5
+	if not await _wait_until(func() -> bool:
+			return _hud_messages.any(func(m: String) -> bool: return "va a rodar" in m), 60):
+		_fail("dado: no avisó antes del sorteo")
+	if int(dice.get("rolls_done")) != rolls:
+		_fail("dado: sorteó antes de los 60 s")
+	RunState.run_time += 3.0
+	if not await _wait_until(func() -> bool: return int(dice.get("rolls_done")) == rolls + 1, 30):
+		_fail("dado: no sorteó a los 60 s")
+	if not _hud_messages.any(func(m: String) -> bool: return "Dado rueda" in m):
+		_fail("dado: no mostró el resumen del sorteo")
+	await _tap("debug_toggle_dice")
+	if RunState.has_item(&"dado_necio"):
+		_fail("dado: F8 no lo quitó")
+
+
+func _test_boss_victory() -> void:
+	var player: Player = get_tree().get_first_node_in_group("player")
+	player.hp = 1000000  # que no muera durante la prueba
+	var chest_panel: ChestPanel = get_tree().get_first_node_in_group("chest_panel")
+	var hud: Hud = get_tree().current_scene.get_node("HUD")
+
+	# Aviso unos segundos antes y aparición a las 14:00.
+	_hud_messages.clear()
+	RunState.run_time = BossSpawner.SPAWN_TIME - 4.0
+	if not await _wait_until(func() -> bool:
+			return _hud_messages.any(func(m: String) -> bool: return "despierta" in m), 60):
+		_fail("jefe: no hubo aviso antes de aparecer")
+	if get_tree().get_node_count_in_group("boss") > 0:
+		_fail("jefe: apareció antes de las 14:00")
+	RunState.run_time = BossSpawner.SPAWN_TIME - 0.5
+	var boss: BossEnemy = await _wait_for_node("boss", 120)
+	if boss == null:
+		_fail("jefe: no apareció a las 14:00")
+		return
+	await _frames(3)
+	print("Jefe: vida %d · a %d px del jugador" % [boss.max_hp, boss.global_position.distance_to(player.global_position)])
+	if boss.max_hp != EnemySpawner.normal_hp_at(BossSpawner.SPAWN_TIME) * BossEnemy.HP_MULTIPLIER:
+		_fail("jefe: vida inesperada (%d)" % boss.max_hp)
+	if not hud.is_boss_bar_shown():
+		_fail("jefe: no se ve la barra de vida")
+	var indicators := _find_indicators()
+	if indicators == null or indicators.visible_count < 1:
+		_fail("jefe: no hay flecha en el borde de la pantalla")
+	var view := Rect2(player.global_position - Vector2(320, 180), Vector2(640, 360))
+	var offscreen := get_tree().get_nodes_in_group("enemies").filter(func(e: Node2D) -> bool:
+		return not e is BossEnemy and not e.is_queued_for_deletion() and not view.has_point(e.global_position))
+	if offscreen.size() > 2:
+		_fail("jefe: la horda de fuera de cámara no huyó (%d)" % offscreen.size())
+
+	# Los dos ataques, con sus avisos en el mundo.
+	var seen := {"shot": false, "zone": false}
+	if not await _wait_until(func() -> bool:
+			for h in get_tree().get_nodes_in_group("boss_hazards"):
+				if h is BossProjectile: seen.shot = true
+				if h is SlamZone: seen.zone = true
+			return boss.fans_fired >= 1 and boss.slams_done >= 1, 900):
+		_fail("jefe: no hizo abanico y golpe en 15 s (abanicos %d, golpes %d)" % [boss.fans_fired, boss.slams_done])
+	if not seen.shot or not seen.zone:
+		_fail("jefe: no aparecieron proyectiles o zonas del golpe (%s)" % seen)
+
+	# Los proyectiles del jefe se rompen en los muros aunque lleves el Espejo.
+	RunState.add_item(&"espejo_agrietado")
+	var shot := BossProjectile.spawn(Vector2(40, 540), Vector2.LEFT, 120.0, 15)
+	var shot_id := shot.get_instance_id()
+	if not await _wait_until(func() -> bool: return not is_instance_id_valid(shot_id), 60):
+		_fail("jefe: su proyectil no se rompió contra el muro (¿rebotó con el Espejo?)")
+	RunState.remove_item(&"espejo_agrietado")
+
+	# Linterna: los esqueletos le hacen el 25 % del daño.
+	var hp0 := boss.hp
+	boss.take_ally_damage(100)
+	if hp0 - boss.hp != 25:
+		_fail("jefe: el daño de aliados no se redujo al 25 %% (%d)" % (hp0 - boss.hp))
+
+	# Fase 2 al 50 %.
+	boss.take_damage(boss.hp - int(boss.max_hp * 0.5))
+	if boss.phase != 2:
+		_fail("jefe: no pasó a la fase 2 al 50 %% (vida %d/%d)" % [boss.hp, boss.max_hp])
+
+	# Matarlo: Oro, cofre del jefe y la sala se vacía.
+	var gold0 := RunState.gold_unsecured
+	boss.take_damage(999999)
+	var chest: Chest = await _wait_for_node("chests", 30)
+	await _frames(2)
+	if chest == null or not chest.is_boss:
+		_fail("jefe: no soltó su cofre")
+		return
+	if RunState.gold_unsecured < gold0 + BossEnemy.GOLD_REWARD:
+		_fail("jefe: no dio %d de Oro" % BossEnemy.GOLD_REWARD)
+	if not RunState.boss_defeated:
+		_fail("jefe: RunState no lo marcó como derrotado")
+	if get_tree().get_node_count_in_group("enemies") > 0 or get_tree().get_node_count_in_group("boss_hazards") > 0:
+		_fail("jefe: quedaron enemigos o ataques tras su muerte")
+	await _frames(30)
+	if get_tree().get_node_count_in_group("enemies") > 0:
+		_fail("jefe: siguieron saliendo enemigos tras su muerte")
+	# Con el jefe muerto, el 15:00 ya no es huida.
+	RunState.run_time = RunState.RUN_DURATION + 5.0
+	await _frames(5)
+	if not RunState.running:
+		_fail("jefe: la partida terminó a las 15:00 aunque el jefe estaba muerto (%s)" % RunState.last_summary.get("result"))
+		return
+
+	# Abrir el cofre -> Legendario o Raro -> al cerrar, victoria.
+	player.global_position = chest.global_position
+	if not await _wait_until(func() -> bool: return chest_panel.is_open, 60):
+		_fail("jefe: su cofre no se abrió")
+		return
+	var item := chest_panel.current_item
+	print("Cofre del jefe: ", item.display_name if item else "Oro")
+	if item and item.rarity < ItemData.Rarity.RARE:
+		_fail("jefe: el cofre dio un objeto que no es Raro ni Legendario (%s)" % item.id)
+	await _frames(25)
+	if not RunState.running:
+		_fail("jefe: la partida terminó antes de cerrar el cofre")
+	await _tap("ui_accept")
+	if not await _wait_until(func() -> bool: return not RunState.running, 300):
+		_fail("jefe: cerrar el cofre no dio la victoria")
+		return
+	await _frames(3)
+	var s := RunState.last_summary
+	print("Victoria: ", s)
+	if s.get("result") != "victory":
+		_fail("jefe: el resultado no fue 'victory' (%s)" % s.get("result"))
+	if item and String(item.id) not in s.secured and String(item.id) not in s.duplicates:
+		_fail("jefe: el objeto del cofre no se aseguró")
+
+
+func _test_boss_fled() -> void:
+	var player: Player = get_tree().get_first_node_in_group("player")
+	player.hp = 1000000
+	RunState.add_item(&"espejo_agrietado", true)
+	RunState.add_gold(40)
+	RunState.run_time = BossSpawner.SPAWN_TIME - 0.5
+	if await _wait_for_node("boss", 120) == null:
+		_fail("huida: el jefe no apareció")
+		return
+	var meta_gold := MetaState.get_gold()
+	RunState.run_time = RunState.RUN_DURATION - 0.5
+	if not await _wait_until(func() -> bool: return not RunState.running, 120):
+		_fail("huida: la partida no terminó a las 15:00")
+		return
+	await _frames(3)
+	var s := RunState.last_summary
+	print("Huida: ", s)
+	if s.get("result") != "fled":
+		_fail("huida: el resultado no fue 'fled' (%s)" % s.get("result"))
+	if "espejo_agrietado" not in s.secured and "espejo_agrietado" not in s.duplicates:
+		_fail("huida: el objeto encontrado no se aseguró")
+	if int(s.gold_lost) != 0 or int(s.gold_gained) != RunState.gold_unsecured \
+			or MetaState.get_gold() != meta_gold + RunState.gold_unsecured + int(s.duplicate_gold):
+		_fail("huida: el Oro no se aseguró completo")
+	var end: EndScreen = get_tree().get_first_node_in_group("end_screen")
+	if end == null or not end.is_shown:
+		_fail("huida: no se mostró la pantalla de fin")
 
 
 # --- Campamento ---------------------------------------------------------------------
@@ -843,6 +1078,63 @@ func _check_chest_roll() -> void:
 		every.append(item.id)
 	if ItemDB.roll_chest_item(every, rng) != &"":
 		_fail("cofre: con todo activo no dio Oro")
+
+
+## Cofre del jefe: 25 % Legendario, si no Raro; si falta una rareza, la otra; si no, Oro.
+## El cofre normal nunca da Legendarios.
+func _check_boss_roll() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var none: Array[StringName] = []
+	var legendary := 0
+	for i in 2000:
+		var item := ItemDB.get_item(ItemDB.roll_boss_item(none, rng))
+		if item == null or item.rarity < ItemData.Rarity.RARE:
+			_fail("cofre del jefe: dio algo que no es Raro ni Legendario")
+			return
+		if item.rarity == ItemData.Rarity.LEGENDARY:
+			legendary += 1
+	print("Cofre del jefe: Legendario %.1f %%" % (legendary / 20.0))
+	if absf(legendary / 2000.0 - ItemDB.BOSS_LEGENDARY_CHANCE) > 0.03:
+		_fail("cofre del jefe: Legendario sale %.2f y se esperaba %.2f" % [legendary / 2000.0, ItemDB.BOSS_LEGENDARY_CHANCE])
+	var rares: Array[StringName] = []
+	var all_ids: Array[StringName] = []
+	for item in ItemDB.all_items():
+		all_ids.append(item.id)
+		if item.rarity == ItemData.Rarity.RARE:
+			rares.append(item.id)
+	for i in 50:
+		var id := ItemDB.roll_boss_item(rares, rng)
+		if id == &"" or ItemDB.get_item(id).rarity != ItemData.Rarity.LEGENDARY:
+			_fail("cofre del jefe: sin Raros libres no dio el Legendario")
+			break
+	if ItemDB.roll_boss_item(all_ids, rng) != &"":
+		_fail("cofre del jefe: con todo activo no dio Oro")
+	for i in 2000:
+		var id := ItemDB.roll_chest_item(none, rng)
+		if ItemDB.get_item(id).rarity == ItemData.Rarity.LEGENDARY:
+			_fail("cofre normal: dio un Legendario")
+			break
+
+
+## Dado del Necio (función pura): el total se conserva y nadie pasa su máximo.
+func _check_redistribute() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var capacity := 0
+	for u in UpgradeDB.all_upgrades():
+		capacity += u.max_level
+	for total: int in [0, 1, 6, 20, capacity, capacity + 5]:
+		for attempt in 20:
+			var levels := UpgradeDB.redistribute(total, rng)
+			var sum := 0
+			for id: StringName in levels:
+				sum += int(levels[id])
+				if int(levels[id]) > UpgradeDB.get_upgrade(id).max_level:
+					_fail("dado: redistribute pasó el máximo de %s" % id)
+			if sum != mini(total, capacity):
+				_fail("dado: redistribute(%d) repartió %d niveles" % [total, sum])
+				return
 
 
 # --- Panel de subida de nivel ----------------------------------------------------

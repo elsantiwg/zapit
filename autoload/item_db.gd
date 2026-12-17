@@ -11,6 +11,8 @@ var _items: Array[ItemData] = [
 	preload("res://items/data/espejo_agrietado.tres"),
 	preload("res://items/data/linterna_almas.tres"),
 	preload("res://items/data/reloj_ermitano.tres"),
+	# Legendarios: solo salen en el cofre del jefe (CHEST_RARITY_WEIGHTS les da 0).
+	preload("res://items/data/dado_necio.tres"),
 ]
 
 var _by_id: Dictionary = {}
@@ -58,6 +60,32 @@ func roll_chest_item(exclude: Array[StringName], rng: RandomNumberGenerator = nu
 			var index := (rng.randi() if rng else randi()) % pool.size()
 			return (pool[index] as ItemData).id
 	return &""
+
+
+## Probabilidad de que el cofre del jefe dé un Legendario (si no, un Raro).
+const BOSS_LEGENDARY_CHANCE := 0.25
+
+
+## Sortea el objeto del cofre del jefe: BOSS_LEGENDARY_CHANCE de Legendario y, si no,
+## un Raro garantizado. Si no queda de la rareza sorteada, da de la otra.
+## Nunca da uno de `exclude` (los activos). Devuelve &"" si no queda ninguno (da Oro).
+func roll_boss_item(exclude: Array[StringName], rng: RandomNumberGenerator = null) -> StringName:
+	var legendary: Array[ItemData] = []
+	var rare: Array[ItemData] = []
+	for item in _items:
+		if item.id in exclude:
+			continue
+		if item.rarity == ItemData.Rarity.LEGENDARY:
+			legendary.append(item)
+		elif item.rarity == ItemData.Rarity.RARE:
+			rare.append(item)
+	var want_legendary := (rng.randf() if rng else randf()) < BOSS_LEGENDARY_CHANCE
+	var pool := legendary if want_legendary else rare
+	if pool.is_empty():
+		pool = rare if want_legendary else legendary
+	if pool.is_empty():
+		return &""
+	return pool[(rng.randi() if rng else randi()) % pool.size()].id
 
 
 ## Oro que da un objeto repetido (se convierte en vez de acumularse).

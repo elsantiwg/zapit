@@ -6,6 +6,9 @@ const FONT_SIZE := 10
 const SAFE_COLOR := Color("a89fb5")
 const RISK_COLOR := Color("ff9a4a")
 const SLOW_CLOCK_COLOR := Color("7fc8ff")
+const BOSS_BAR_SIZE := Vector2(300, 6)
+const BOSS_COLOR := Color("b06bff")
+const BOSS_ENRAGED_COLOR := Color("e0574a")
 
 var _player: Player
 
@@ -21,6 +24,10 @@ var _risk_label: Label
 var _status_label: Label
 var _message: Label
 var _tween: Tween
+var _boss: BossEnemy
+var _boss_box: Control
+var _boss_name: Label
+var _boss_fill: ColorRect
 
 
 func _ready() -> void:
@@ -30,6 +37,16 @@ func _ready() -> void:
 	EventBus.item_added.connect(func(item: ItemData) -> void: _flash("+ " + item.display_name))
 	EventBus.item_removed.connect(func(item: ItemData) -> void: _flash("- " + item.display_name))
 	EventBus.elite_spawned.connect(func(_e: Node2D) -> void: _flash("¡Un élite se acerca!"))
+	EventBus.hud_message.connect(_flash)
+	EventBus.boss_spawned.connect(func(boss: Node2D) -> void:
+		_boss = boss as BossEnemy
+		_flash("¡%s!" % BossEnemy.DISPLAY_NAME, 1.5))
+	EventBus.boss_phase_changed.connect(func(_phase: int) -> void:
+		_boss_fill.color = BOSS_ENRAGED_COLOR
+		_flash("¡El Carcelero se enfurece!", 1.2))
+	EventBus.boss_killed.connect(func(_b: Node2D) -> void:
+		_boss = null
+		_flash("¡Lo derrotaste! Abre su cofre", 2.0))
 
 
 func bind_player(player: Player) -> void:
@@ -53,6 +70,19 @@ func _process(_delta: float) -> void:
 		_ammo_label.text = "Munición: " + "■".repeat(active.ammo) + "□".repeat(maxi(active.get_max_ammo() - active.ammo, 0))
 	_update_items()
 	_update_portal()
+	_update_boss()
+
+
+## ¿Se ve la barra del jefe? (la prueba rápida lo revisa)
+func is_boss_bar_shown() -> bool:
+	return _boss_box.visible
+
+
+func _update_boss() -> void:
+	var alive := is_instance_valid(_boss) and not _boss.is_queued_for_deletion() and RunState.running
+	_boss_box.visible = alive
+	if alive:
+		_boss_fill.size.x = BOSS_BAR_SIZE.x * clampf(float(_boss.hp) / _boss.max_hp, 0.0, 1.0)
 
 
 ## Lo que está a salvo (Mochila) y lo que arriesgas (encontrado + Oro sin asegurar).
@@ -84,7 +114,8 @@ func _update_portal() -> void:
 	_portal_label.show()
 
 
-func _flash(text: String) -> void:
+## Mensaje grande en el centro: se ve `seconds` segundos y se desvanece.
+func _flash(text: String, seconds := 0.8) -> void:
 	if not RunState.running:
 		return
 	_message.text = text
@@ -93,7 +124,7 @@ func _flash(text: String) -> void:
 	if _tween:
 		_tween.kill()
 	_tween = create_tween()
-	_tween.tween_interval(0.8)
+	_tween.tween_interval(seconds)
 	_tween.tween_property(_message, "modulate:a", 0.0, 0.4)
 
 
@@ -143,6 +174,8 @@ func _build() -> void:
 	_ammo_label = _label(Vector2(8, 340))
 	root.add_child(_ammo_label)
 
+	_build_boss_bar(root)
+
 	_message = _label(Vector2(0, 140))
 	_message.size = Vector2(640, 80)
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -152,6 +185,35 @@ func _build() -> void:
 
 
 const BAR_SIZE := Vector2(100, 7)
+
+
+## Barra de vida del jefe: arriba en el centro, con su nombre y una marca en la mitad
+## (donde empieza la fase 2). Oculta mientras no haya jefe.
+func _build_boss_bar(root: Control) -> void:
+	_boss_box = Control.new()
+	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.hide()
+	root.add_child(_boss_box)
+	_boss_name = _label(Vector2(0, 36))
+	_boss_name.text = BossEnemy.DISPLAY_NAME
+	_boss_name.size = Vector2(640, 12)
+	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_name.add_theme_color_override("font_color", BOSS_COLOR)
+	_boss_box.add_child(_boss_name)
+	var bg := ColorRect.new()
+	bg.color = Color("111018")
+	bg.position = Vector2((640 - BOSS_BAR_SIZE.x) / 2.0, 51)
+	bg.size = BOSS_BAR_SIZE
+	_boss_box.add_child(bg)
+	_boss_fill = ColorRect.new()
+	_boss_fill.color = BOSS_COLOR
+	_boss_fill.size = BOSS_BAR_SIZE
+	bg.add_child(_boss_fill)
+	var half := ColorRect.new()
+	half.color = Color(1, 1, 1, 0.6)
+	half.position = Vector2(BOSS_BAR_SIZE.x / 2.0, -1)
+	half.size = Vector2(1, BOSS_BAR_SIZE.y + 2)
+	bg.add_child(half)
 
 
 ## Crea una barra (fondo + relleno) y devuelve el relleno para actualizarlo.

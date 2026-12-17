@@ -7,6 +7,9 @@ extends RefCounted
 ## Las armas, enemigos y proyectiles preguntan a RunState, que recorre los
 ## efectos activos. Así un objeto nuevo es un script nuevo, sin tocar las armas.
 ##
+## Un objeto que solo actúa cada cierto tiempo (Corazón de Gólem, Dado del Necio) usa
+## process() y pide el cambio a RunState (p. ej. RunState.set_upgrade_levels()).
+##
 ## Ganchos que se añadirán en los siguientes pasos:
 ## - on_chest_opened(items) -> items      (Llave Maestra)
 
